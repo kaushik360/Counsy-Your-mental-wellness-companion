@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import { isSupabaseConfigured } from './services/supabase';
 import './index.css';
 
 const rootElement = document.getElementById('root');
@@ -62,11 +63,31 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
   }
 }
 
+const SetupRequired: React.FC = () => (
+  <div style={{
+    display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+    minHeight: '100vh', padding: '24px', textAlign: 'center', fontFamily: 'Inter, sans-serif',
+    backgroundColor: '#F8FAFC', color: '#1E293B'
+  }}>
+    <h1 style={{ fontSize: '22px', fontWeight: 700, marginBottom: '12px' }}>Counsy needs to be configured</h1>
+    <p style={{ maxWidth: '480px', lineHeight: 1.6, marginBottom: '16px' }}>
+      The Supabase environment variables are missing. Create a <code>.env</code> file in the project root
+      (copy <code>.env.example</code>) and fill in your keys, or add them in your Vercel project settings,
+      then restart the dev server / redeploy.
+    </p>
+    <pre style={{ backgroundColor: '#fff', border: '1px solid #E2E8F0', padding: '12px 16px', borderRadius: '8px', fontSize: '13px', textAlign: 'left', maxWidth: '100%', overflow: 'auto' }}>
+{`VITE_SUPABASE_URL=https://xxxx.supabase.co
+VITE_SUPABASE_ANON_KEY=your-anon-key
+GROQ_API_KEY=your-groq-key (optional)`}
+    </pre>
+  </div>
+);
+
 const root = ReactDOM.createRoot(rootElement);
 root.render(
   <React.StrictMode>
     <ErrorBoundary>
-      <App />
+      {isSupabaseConfigured ? <App /> : <SetupRequired />}
     </ErrorBoundary>
   </React.StrictMode>
 );

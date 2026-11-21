@@ -3,11 +3,27 @@ import { createClient } from '@supabase/supabase-js';
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
-if (!supabaseUrl || !supabaseAnonKey) {
-  throw new Error('Missing Supabase environment variables. Please check your .env file.');
+// True only when real Supabase credentials are present (not missing and not the
+// placeholder values from .env.example). The app shows a setup screen otherwise
+// instead of crashing to a blank page.
+export const isSupabaseConfigured: boolean =
+  typeof supabaseUrl === "string" &&
+  supabaseUrl.startsWith("http") &&
+  typeof supabaseAnonKey === "string" &&
+  supabaseAnonKey.length > 20 &&
+  !supabaseAnonKey.startsWith("your_");
+
+if (!isSupabaseConfigured) {
+  console.error(
+    "Counsy: Missing Supabase environment variables. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env (or in your Vercel project settings)."
+  );
 }
 
-export const supabase = createClient(supabaseUrl, supabaseAnonKey);
+// Use a harmless placeholder when unconfigured so importing this module never throws.
+export const supabase = createClient(
+  isSupabaseConfigured ? supabaseUrl : "https://placeholder.supabase.co",
+  isSupabaseConfigured ? supabaseAnonKey : "placeholder-anon-key"
+);
 
 // Database Types
 export interface Database {

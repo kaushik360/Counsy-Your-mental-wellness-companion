@@ -19,6 +19,6 @@ export default defineConfig({
   },
   define: {
     // Polyfill process.env.API_KEY so it works in the browser
-    'process.env.API_KEY': JSON.stringify(process.env.GROQ_API_KEY),
+    'process.env.API_KEY': JSON.stringify(process.env.GROQ_API_KEY || ""),
   },
 });
