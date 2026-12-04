@@ -1,25 +1,39 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Layout from '../components/Layout';
-import BottomNav from '../components/BottomNav';
 import { useAuth } from '../context/AuthContext';
-import { getUser, saveMood, getMoods } from '../services/storage'; // Import old storage for fallback
+import { getUser, saveMood, getMoods } from '../services/storage'; // Old storage for fallback
 import { getMoods as getSupabaseMoods, saveMood as saveSupabaseMood } from '../services/database';
 import { getMoodInsight } from '../services/ai';
 import { User, MoodEntry } from '../types';
-import { PenTool, Brain, Zap, Target, Laugh, Smile, Meh, Frown, Moon, CheckCircle, LifeBuoy, ChevronRight } from 'lucide-react';
+import { PenTool, Brain, Zap, Target, Laugh, Smile, Meh, Frown, Moon, CheckCircle, LifeBuoy, ChevronRight, Sparkles, ArrowRight } from 'lucide-react';
 import { CrisisSheet } from '../components/CrisisSupport';
 import { useNavigate } from 'react-router-dom';
-import { localDateKey } from '../utils/date';
+import { localDateKey, localDateKeyDaysAgo } from '../utils/date';
 
 const MOODS = [
-  { label: 'Ecstatic', icon: Laugh, color: 'text-yellow-500' },
-  { label: 'Happy', icon: Smile, color: 'text-teal-500' },
-  { label: 'Neutral', icon: Meh, color: 'text-gray-400' },
-  { label: 'Sad', icon: Frown, color: 'text-blue-400' },
-  { label: 'Anxious', icon: Zap, color: 'text-purple-400' },
-  { label: 'Focused', icon: Brain, color: 'text-indigo-500' },
-  { label: 'Sleepy', icon: Moon, color: 'text-indigo-300' },
+  { label: 'Ecstatic', icon: Laugh, color: 'text-amber-500', bg: 'bg-amber-50 dark:bg-amber-500/10' },
+  { label: 'Happy', icon: Smile, color: 'text-teal-500', bg: 'bg-teal-50 dark:bg-teal-500/10' },
+  { label: 'Neutral', icon: Meh, color: 'text-slate-400', bg: 'bg-slate-100 dark:bg-white/5' },
+  { label: 'Sad', icon: Frown, color: 'text-sky-500', bg: 'bg-sky-50 dark:bg-sky-500/10' },
+  { label: 'Anxious', icon: Zap, color: 'text-violet-500', bg: 'bg-violet-50 dark:bg-violet-500/10' },
+  { label: 'Focused', icon: Brain, color: 'text-indigo-500', bg: 'bg-indigo-50 dark:bg-indigo-500/10' },
+  { label: 'Sleepy', icon: Moon, color: 'text-indigo-300', bg: 'bg-indigo-50/60 dark:bg-indigo-400/10' },
 ];
+
+const QUICK_ACTIONS = [
+  { path: '/journal', icon: PenTool, title: 'Journal', text: 'Write down your thoughts', tint: 'from-sky-400 to-indigo-500' },
+  { path: '/focus', icon: Target, title: 'Focus mode', text: 'Study without distractions', tint: 'from-amber-400 to-orange-500' },
+  { path: '/counselor', icon: Sparkles, title: 'Counsy AI', text: 'Talk it through, any time', tint: 'from-teal-400 to-emerald-500' },
+  { path: '/streaks', icon: Zap, title: 'Streaks', text: 'Track your progress', tint: 'from-fuchsia-400 to-rose-500' },
+];
+
+const greeting = () => {
+  const h = new Date().getHours();
+  if (h < 5) return 'Hello';
+  if (h < 12) return 'Good morning';
+  if (h < 17) return 'Good afternoon';
+  return 'Good evening';
+};
 
 const Home: React.FC = () => {
   const { user: supabaseUser, loading } = useAuth();
@@ -32,48 +46,30 @@ const Home: React.FC = () => {
   const navigate = useNavigate();
 
   useEffect(() => {
-    console.log('Home page loading...', { supabaseUser, loading });
-    
-    // Try Supabase user first, then fallback to localStorage
-    let currentUser = supabaseUser;
+    // Wait for the Supabase session check before deciding the user is signed out
+    if (loading) return;
+
+    const currentUser = supabaseUser || getUser(); // Fallback to localStorage
     if (!currentUser) {
-      currentUser = getUser(); // Fallback to localStorage
-      console.log('Using localStorage user:', currentUser);
-    }
-    
-    if (!currentUser) {
-      console.log('No user found, redirecting to auth');
       navigate('/auth');
       return;
     }
 
-    console.log('Setting user:', currentUser);
     setUser(currentUser);
     loadMoods(currentUser);
   }, [supabaseUser, loading, navigate]);
 
   const loadMoods = async (currentUser: User) => {
     if (!currentUser) return;
-    
+
     try {
-      let userMoods: MoodEntry[] = [];
-      
-      // Try Supabase first, fallback to localStorage
-      if (supabaseUser) {
-        userMoods = await getSupabaseMoods(currentUser.id);
-      } else {
-        userMoods = getMoods(); // Fallback to localStorage
-      }
-      
+      const userMoods: MoodEntry[] = supabaseUser ? await getSupabaseMoods(currentUser.id) : getMoods();
       setMoods(userMoods);
 
       // Check if already checked in today
       if (userMoods.length > 0) {
         const latest = userMoods[0];
-        const todayStr = localDateKey();
-        const latestStr = localDateKey(latest.timestamp);
-
-        if (todayStr === latestStr) {
+        if (localDateKey() === localDateKey(latest.timestamp)) {
           setSelectedMood(latest.mood);
           setSubmittedInsight(latest.aiInsight || "You've already checked in today. Great job keeping track!");
         }
@@ -93,31 +89,23 @@ const Home: React.FC = () => {
   const submitMood = async () => {
     if (!selectedMood || !user) return;
     setIsSubmitting(true);
-    
+
     try {
-      // Get AI insight first
       const insight = await getMoodInsight(selectedMood);
-      
+
       const entry: Omit<MoodEntry, 'id'> = {
         mood: selectedMood as any,
         timestamp: new Date().toISOString(),
-        aiInsight: insight
+        aiInsight: insight,
       };
 
-      // Try Supabase first, fallback to localStorage
       if (supabaseUser) {
         await saveSupabaseMood(user.id, entry);
       } else {
-        const moodWithId: MoodEntry = {
-          id: Date.now().toString(),
-          ...entry
-        };
-        saveMood(moodWithId);
+        saveMood({ id: Date.now().toString(), ...entry });
       }
-      
+
       setSubmittedInsight(insight);
-      
-      // Reload moods to update the list
       await loadMoods(user);
     } catch (error) {
       console.error('Error saving mood:', error);
@@ -126,176 +114,192 @@ const Home: React.FC = () => {
     }
   };
 
-  const resetCheckIn = () => {
-    // Optional: Only used if we want to force re-entry, but for now we keep it locked per requirement
-    // setSelectedMood(null);
-    // setSubmittedInsight(null);
-    navigate('/journal'); // Redirect to journal if they try to close
-  };
+  // Last 7 days of check-ins (latest entry per day)
+  const week = useMemo(() => {
+    const byDay = new Map<string, string>();
+    for (const m of moods) {
+      const key = localDateKey(m.timestamp);
+      if (!byDay.has(key)) byDay.set(key, m.mood);
+    }
+    return Array.from({ length: 7 }, (_, i) => {
+      const daysAgo = 6 - i;
+      const key = localDateKeyDaysAgo(daysAgo);
+      const d = new Date();
+      d.setDate(d.getDate() - daysAgo);
+      return {
+        key,
+        label: d.toLocaleDateString('en-US', { weekday: 'short' }).slice(0, 2),
+        mood: MOODS.find((x) => x.label === byDay.get(key)),
+        isToday: daysAgo === 0,
+      };
+    });
+  }, [moods]);
+  const daysLogged = week.filter((d) => d.mood).length;
 
-  if (loading && !getUser()) {
+  if (loading || !user) {
     return (
-      <Layout className="bg-gray-50/50 dark:bg-gray-900 pb-20">
-        <div className="flex items-center justify-center h-screen">
-          <div className="w-8 h-8 border-2 border-teal-500 border-t-transparent rounded-full animate-spin"></div>
+      <Layout withNav>
+        <div className="flex h-screen items-center justify-center">
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-teal-500 border-t-transparent" />
         </div>
       </Layout>
     );
   }
 
-  if (!user) {
-    // If no user found in either Supabase or localStorage, redirect to auth
-    if (!loading && !getUser()) {
-      navigate('/auth');
-    }
-    return null;
-  }
+  const firstName = user.name?.split(' ')[0] || user.name;
 
   return (
-    <Layout className="bg-gray-50/50 dark:bg-gray-900 pb-20">
+    <Layout withNav width="wide" className="px-5 pt-8 sm:px-8 lg:px-10 lg:pt-12">
       {/* Header */}
-      <div className="px-6 pt-12 pb-4 bg-white dark:bg-gray-900 border-b border-gray-100 dark:border-gray-800 transition-colors duration-200">
-        <p className="text-sm text-gray-500 dark:text-gray-400 mb-1">
-          {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
-        </p>
-        <div className="flex justify-between items-center">
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Good Morning, {user.name}</h1>
-          <img src={user.avatarUrl} alt="Avatar" className="w-10 h-10 rounded-full border-2 border-white dark:border-gray-700 shadow-sm" />
+      <header className="mb-8 flex items-center justify-between gap-4 animate-fade-in">
+        <div>
+          <p className="text-sm font-medium text-gray-500 dark:text-gray-400">
+            {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
+          </p>
+          <h1 className="mt-1 font-display text-3xl font-bold text-gray-900 dark:text-white lg:text-4xl">
+            {greeting()}, <span className="text-gradient">{firstName}</span>
+          </h1>
         </div>
-      </div>
+        <button onClick={() => navigate('/profile')} className="shrink-0 lg:hidden" aria-label="Profile">
+          <img src={user.avatarUrl} alt="" className="h-12 w-12 rounded-full bg-teal-50 ring-4 ring-white shadow-card dark:bg-gray-800 dark:ring-gray-900" />
+        </button>
+      </header>
 
-      <div className="p-6 space-y-6">
-        
+      <div className="grid gap-6 lg:grid-cols-3">
         {/* Mood Check-in Card */}
-        <div className="bg-white dark:bg-gray-800 p-6 rounded-3xl shadow-soft border border-gray-100 dark:border-gray-700 transition-colors duration-200">
+        <section className="card relative overflow-hidden p-6 sm:p-8 lg:col-span-2 animate-fade-in">
+          <div className="pointer-events-none absolute -right-20 -top-20 h-56 w-56 rounded-full bg-teal-200/40 blur-3xl dark:bg-teal-500/10" />
           {!submittedInsight ? (
-            <>
-              <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-6 text-center">How are you feeling today?</h2>
-              <div className="grid grid-cols-3 gap-y-6 gap-x-2">
+            <div className="relative">
+              <p className="eyebrow">Daily check-in</p>
+              <h2 className="mt-1 text-xl font-bold text-gray-900 dark:text-white sm:text-2xl">How are you feeling today?</h2>
+              <div className="mt-6 grid grid-cols-4 gap-2 sm:grid-cols-7 sm:gap-3">
                 {MOODS.map((mood) => {
-                   const Icon = mood.icon;
-                   const isSelected = selectedMood === mood.label;
-                   return (
-                     <button
+                  const Icon = mood.icon;
+                  const isSelected = selectedMood === mood.label;
+                  return (
+                    <button
                       key={mood.label}
                       onClick={() => handleMoodSelect(mood.label)}
-                      className={`flex flex-col items-center justify-center p-2 rounded-xl transition-all ${
-                        isSelected ? 'bg-teal-50 dark:bg-teal-900/50 scale-105 ring-2 ring-teal-500' : 'hover:bg-gray-50 dark:hover:bg-gray-700/50'
+                      aria-pressed={isSelected}
+                      className={`group flex flex-col items-center justify-center rounded-2xl px-1 py-3 transition-all ${
+                        isSelected
+                          ? 'bg-teal-500/10 ring-2 ring-teal-500 scale-[1.04] dark:bg-teal-400/10'
+                          : 'hover:bg-slate-50 dark:hover:bg-white/5'
                       }`}
-                     >
-                       <Icon size={32} className={`mb-2 ${mood.color}`} strokeWidth={1.5} />
-                       <span className={`text-xs font-medium ${isSelected ? 'text-teal-700 dark:text-teal-300' : 'text-gray-500 dark:text-gray-400'}`}>
-                         {mood.label}
-                       </span>
-                     </button>
-                   )
+                    >
+                      <span className={`mb-2 flex h-12 w-12 items-center justify-center rounded-2xl transition-transform group-hover:scale-110 ${mood.bg}`}>
+                        <Icon size={26} className={mood.color} strokeWidth={1.8} />
+                      </span>
+                      <span className={`text-xs font-semibold ${isSelected ? 'text-teal-700 dark:text-teal-300' : 'text-gray-500 dark:text-gray-400'}`}>
+                        {mood.label}
+                      </span>
+                    </button>
+                  );
                 })}
               </div>
-              <div className="mt-8 border-t border-gray-100 dark:border-gray-700 pt-6">
-                <button
-                  disabled={!selectedMood || isSubmitting}
-                  onClick={submitMood}
-                  className={`w-full py-3.5 rounded-2xl font-bold text-white transition-all shadow-lg shadow-teal-500/20 ${
-                    selectedMood 
-                      ? 'bg-gradient-to-r from-teal-500 to-teal-400 hover:shadow-teal-500/30' 
-                      : 'bg-gray-300 dark:bg-gray-700 cursor-not-allowed'
-                  }`}
-                >
-                  {isSubmitting ? 'Saving...' : 'Log Check-in'}
+              <div className="mt-6 flex flex-col gap-3 border-t border-slate-100 pt-6 dark:border-white/[0.06] sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-sm text-gray-500 dark:text-gray-400">
+                  {selectedMood ? `Feeling ${selectedMood.toLowerCase()}. Ready when you are.` : 'Pick the one that fits best right now.'}
+                </p>
+                <button disabled={!selectedMood || isSubmitting} onClick={submitMood} className="btn-primary sm:w-auto">
+                  {isSubmitting ? (
+                    <>
+                      <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" /> Saving…
+                    </>
+                  ) : (
+                    'Log check-in'
+                  )}
                 </button>
               </div>
-            </>
+            </div>
           ) : (
-            <div className="flex flex-col items-center text-center animate-fade-in">
-              <div className="w-16 h-16 bg-teal-100 dark:bg-teal-900 rounded-full flex items-center justify-center mb-4 text-teal-600 dark:text-teal-400">
-                <CheckCircle size={32} />
+            <div className="relative flex flex-col items-center text-center animate-fade-in sm:flex-row sm:items-start sm:text-left sm:gap-6">
+              <div className="mb-4 flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-teal-400 to-emerald-500 text-white shadow-glow sm:mb-0">
+                <CheckCircle size={30} />
               </div>
-              <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-2">Check-in Complete!</h2>
-              <div className="bg-teal-50 dark:bg-teal-900/20 p-4 rounded-2xl border border-teal-100 dark:border-teal-800 mb-6 w-full">
-                <p className="text-sm text-teal-800 dark:text-teal-200 font-medium leading-relaxed">
+              <div className="flex-1">
+                <p className="eyebrow">Today · {selectedMood}</p>
+                <h2 className="mt-1 text-xl font-bold text-gray-900 dark:text-white sm:text-2xl">Check-in complete</h2>
+                <blockquote className="mt-4 rounded-2xl border border-teal-100 bg-teal-50/80 p-4 text-sm font-medium leading-relaxed text-teal-900 dark:border-teal-500/20 dark:bg-teal-500/10 dark:text-teal-100">
                   "{submittedInsight}"
-                </p>
-              </div>
-              <div className="flex flex-col w-full gap-3">
-                <button 
-                  onClick={() => navigate('/journal')}
-                  className="w-full py-3.5 bg-teal-500 text-white font-bold rounded-2xl shadow-lg shadow-teal-500/20 hover:bg-teal-600"
-                >
-                  Continue to Journal
+                </blockquote>
+                <button onClick={() => navigate('/journal')} className="btn-primary mt-5 w-full sm:w-auto">
+                  Continue to journal <ArrowRight size={18} />
                 </button>
               </div>
             </div>
           )}
+        </section>
+
+        {/* Side column */}
+        <div className="flex flex-col gap-6">
+          <section className="card p-6 animate-fade-in">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="eyebrow">This week</p>
+                <p className="mt-1 font-display text-lg font-bold text-gray-900 dark:text-white">
+                  {daysLogged} of 7 days logged
+                </p>
+              </div>
+              <button onClick={() => navigate('/insights')} className="btn-ghost px-2 text-sm text-teal-600 dark:text-teal-400">
+                Insights <ChevronRight size={16} />
+              </button>
+            </div>
+            <div className="mt-5 grid grid-cols-7 gap-1.5">
+              {week.map((d) => {
+                const Icon = d.mood?.icon;
+                return (
+                  <div key={d.key} className="flex flex-col items-center gap-2">
+                    <span
+                      title={d.mood?.label || 'No check-in'}
+                      className={`flex aspect-square w-full items-center justify-center rounded-xl ${
+                        d.mood ? d.mood.bg : 'border border-dashed border-slate-200 dark:border-white/10'
+                      } ${d.isToday ? 'ring-2 ring-teal-400/60' : ''}`}
+                    >
+                      {Icon && <Icon size={18} className={d.mood!.color} />}
+                    </span>
+                    <span className={`text-[11px] font-semibold ${d.isToday ? 'text-teal-600 dark:text-teal-400' : 'text-gray-400'}`}>{d.label}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Urgent help */}
+          <button
+            onClick={() => setShowHelp(true)}
+            className="group flex w-full items-center gap-4 rounded-3xl bg-gradient-to-br from-rose-50 to-orange-50 p-5 text-left ring-1 ring-rose-100 transition-all hover:-translate-y-0.5 hover:ring-rose-200 dark:from-rose-500/10 dark:to-orange-500/5 dark:ring-rose-500/20"
+          >
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white text-rose-500 shadow-sm dark:bg-rose-500/20 dark:text-rose-300">
+              <LifeBuoy size={22} />
+            </span>
+            <span className="flex-1">
+              <span className="block font-semibold text-gray-900 dark:text-white">Need to talk to someone now?</span>
+              <span className="block text-sm text-gray-500 dark:text-gray-400">Free, confidential helplines, 24/7</span>
+            </span>
+            <ChevronRight size={18} className="text-rose-300 transition-transform group-hover:translate-x-0.5" />
+          </button>
         </div>
-
-        {/* Urgent help */}
-        <button
-          onClick={() => setShowHelp(true)}
-          className="w-full flex items-center gap-4 p-4 rounded-2xl bg-rose-50 dark:bg-rose-900/20 border border-rose-100 dark:border-rose-800/40 text-left hover:border-rose-200 dark:hover:border-rose-700 transition-colors"
-        >
-          <div className="w-10 h-10 shrink-0 rounded-full bg-white dark:bg-rose-900/40 text-rose-500 flex items-center justify-center">
-            <LifeBuoy size={20} />
-          </div>
-          <div className="flex-1">
-            <p className="font-bold text-sm text-gray-900 dark:text-white">Need to talk to someone now?</p>
-            <p className="text-xs text-gray-500 dark:text-gray-400">Free, confidential helplines — 24/7</p>
-          </div>
-          <ChevronRight size={18} className="text-rose-300" />
-        </button>
-
-        {/* Quick Actions */}
-        <div>
-          <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-4">Quick Actions</h3>
-          <div className="grid grid-cols-2 gap-4">
-            <button 
-              onClick={() => navigate('/journal')}
-              className="bg-white dark:bg-gray-800 p-5 rounded-3xl shadow-soft border border-gray-100 dark:border-gray-700 flex flex-col items-center text-center hover:border-teal-200 dark:hover:border-teal-700 transition-colors"
-            >
-              <div className="w-12 h-12 rounded-2xl bg-teal-50 dark:bg-teal-900/30 flex items-center justify-center mb-3 text-teal-600 dark:text-teal-400">
-                <PenTool size={24} />
-              </div>
-              <h4 className="font-bold text-gray-900 dark:text-white">Journal</h4>
-              <p className="text-xs text-gray-400 mt-1">Write down your thoughts</p>
-            </button>
-
-            <button 
-               onClick={() => navigate('/focus')}
-               className="bg-white dark:bg-gray-800 p-5 rounded-3xl shadow-soft border border-gray-100 dark:border-gray-700 flex flex-col items-center text-center hover:border-teal-200 dark:hover:border-teal-700 transition-colors"
-            >
-              <div className="w-12 h-12 rounded-2xl bg-teal-50 dark:bg-teal-900/30 flex items-center justify-center mb-3 text-teal-600 dark:text-teal-400">
-                <Target size={24} />
-              </div>
-              <h4 className="font-bold text-gray-900 dark:text-white">Focus Mode</h4>
-              <p className="text-xs text-gray-400 mt-1">Minimize distractions</p>
-            </button>
-
-            <button 
-               onClick={() => navigate('/counselor')}
-               className="bg-white dark:bg-gray-800 p-5 rounded-3xl shadow-soft border border-gray-100 dark:border-gray-700 flex flex-col items-center text-center hover:border-teal-200 dark:hover:border-teal-700 transition-colors"
-            >
-              <div className="w-12 h-12 rounded-2xl bg-teal-50 dark:bg-teal-900/30 flex items-center justify-center mb-3 text-teal-600 dark:text-teal-400">
-                <Brain size={24} />
-              </div>
-              <h4 className="font-bold text-gray-900 dark:text-white">Counsy AI</h4>
-              <p className="text-xs text-gray-400 mt-1">Get instant support</p>
-            </button>
-
-            <button 
-               onClick={() => navigate('/streaks')}
-               className="bg-white dark:bg-gray-800 p-5 rounded-3xl shadow-soft border border-gray-100 dark:border-gray-700 flex flex-col items-center text-center hover:border-teal-200 dark:hover:border-teal-700 transition-colors"
-            >
-              <div className="w-12 h-12 rounded-2xl bg-teal-50 dark:bg-teal-900/30 flex items-center justify-center mb-3 text-teal-600 dark:text-teal-400">
-                <Zap size={24} />
-              </div>
-              <h4 className="font-bold text-gray-900 dark:text-white">Streaks</h4>
-              <p className="text-xs text-gray-400 mt-1">Track your progress</p>
-            </button>
-          </div>
-        </div>
-
       </div>
+
+      {/* Quick Actions */}
+      <section className="mt-10 pb-10">
+        <h3 className="mb-4 text-lg font-bold text-gray-900 dark:text-white">Quick actions</h3>
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          {QUICK_ACTIONS.map(({ path, icon: Icon, title, text, tint }) => (
+            <button key={path} onClick={() => navigate(path)} className="card card-hover flex flex-col items-start p-5 text-left">
+              <span className={`flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br ${tint} text-white shadow-lg`}>
+                <Icon size={22} />
+              </span>
+              <span className="mt-4 font-bold text-gray-900 dark:text-white">{title}</span>
+              <span className="mt-0.5 text-xs text-gray-500 dark:text-gray-400 sm:text-sm">{text}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+
       <CrisisSheet open={showHelp} onClose={() => setShowHelp(false)} />
-      <BottomNav />
     </Layout>
   );
 };

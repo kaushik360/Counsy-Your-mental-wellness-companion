@@ -1,13 +1,37 @@
 import React, { useState } from 'react';
 import Layout from '../components/Layout';
-import BottomNav from '../components/BottomNav';
 import { CrisisSheet } from '../components/CrisisSupport';
-import { ArrowLeft, User, Shield, Sun, Moon, ChevronRight, LifeBuoy, Info, LogOut, Mail } from 'lucide-react';
+import { User, Shield, Sun, Moon, ChevronRight, LifeBuoy, Info, LogOut, Mail, Flame, Timer, Pencil } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { getUser, logoutUser } from '../services/storage'; // Fallback
 import { signOut } from '../services/auth';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
+
+type MenuItemProps = {
+  icon: any;
+  label: string;
+  detail?: string;
+  tint?: string;
+  right?: React.ReactNode;
+  onClick?: () => void;
+};
+
+const MenuItem: React.FC<MenuItemProps> = ({ icon: Icon, label, detail, tint = 'bg-teal-500/10 text-teal-600 dark:text-teal-300', right, onClick }) => (
+  <button
+    onClick={onClick}
+    className="flex w-full items-center gap-4 px-5 py-4 text-left transition-colors hover:bg-slate-50 dark:hover:bg-white/[0.03]"
+  >
+    <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${tint}`}>
+      <Icon size={19} />
+    </span>
+    <span className="min-w-0 flex-1">
+      <span className="block text-sm font-semibold text-gray-800 dark:text-gray-100">{label}</span>
+      {detail && <span className="block truncate text-xs text-gray-400">{detail}</span>}
+    </span>
+    {right ?? <ChevronRight className="shrink-0 text-gray-300 dark:text-gray-600" size={18} />}
+  </button>
+);
 
 const Profile: React.FC = () => {
   const navigate = useNavigate();
@@ -19,16 +43,13 @@ const Profile: React.FC = () => {
   const handleLogout = async () => {
     try {
       if (supabaseUser) {
-        // Supabase logout
         await signOut();
       } else {
-        // localStorage logout
         logoutUser();
       }
       navigate('/auth');
     } catch (error) {
       console.error('Logout error:', error);
-      // Fallback to localStorage logout
       logoutUser();
       navigate('/auth');
     }
@@ -36,106 +57,115 @@ const Profile: React.FC = () => {
 
   if (!user) return null;
 
-  const MenuItem = ({ icon: Icon, label, detail, toggle = false, onClick }: { icon: any, label: string, detail?: string, toggle?: boolean, onClick?: () => void }) => (
-    <button 
-      onClick={onClick}
-      className="w-full flex items-center justify-between p-4 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors border-b border-gray-50 dark:border-gray-700 last:border-0 text-left"
-    >
-      <div className="flex items-center gap-4">
-        <Icon className="text-teal-500 shrink-0" size={20} strokeWidth={1.5} />
-        <div className="flex flex-col">
-            <span className="text-gray-700 dark:text-gray-200 font-medium text-sm">{label}</span>
-            {detail && <span className="text-xs text-gray-400 mt-0.5">{detail}</span>}
-        </div>
-      </div>
-      {toggle ? (
-         <div className={`w-10 h-6 rounded-full relative transition-colors ${isDark ? 'bg-teal-500' : 'bg-gray-200'}`}>
-            <div className={`w-4 h-4 bg-white rounded-full absolute top-1 transition-all shadow-sm ${isDark ? 'left-5' : 'left-1'}`}></div>
-         </div>
-      ) : (
-        <ChevronRight className="text-gray-300 dark:text-gray-600 shrink-0" size={18} />
-      )}
-    </button>
-  );
+  const joined = user.joinedDate
+    ? new Date(user.joinedDate).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+    : null;
 
   return (
-    <Layout className="bg-white dark:bg-gray-900 pb-24">
-      <div className="pt-8 px-6 pb-4 bg-white dark:bg-gray-900 sticky top-0 z-10 transition-colors duration-200">
-        <div className="flex items-center gap-4 mb-4">
-          <button onClick={() => navigate(-1)}>
-             <ArrowLeft size={20} className="text-gray-600 dark:text-gray-300" />
-          </button>
-          <h1 className="text-xl font-bold text-gray-900 dark:text-white">Profile & Settings</h1>
-        </div>
-      </div>
+    <Layout withNav width="default" className="px-5 pt-8 pb-10 sm:px-8 lg:px-10 lg:pt-12">
+      <h1 className="page-title mb-6">Profile & settings</h1>
 
-      <div className="flex flex-col items-center mb-8 px-6">
-        <div className="w-24 h-24 rounded-full p-1 bg-gradient-to-tr from-teal-400 to-teal-100 mb-4">
-           <img src={user.avatarUrl} alt="Profile" className="w-full h-full rounded-full object-cover border-4 border-white dark:border-gray-800" />
-        </div>
-        <h2 className="text-2xl font-bold text-gray-900 dark:text-white">{user.name}</h2>
-        <p className="text-teal-500 font-medium text-sm">@{user.username}</p>
-        <p className="text-gray-500 dark:text-gray-400 text-sm flex items-center gap-1 mt-1">
-          Building a better mind <span className="text-yellow-500">✨</span>
-        </p>
-      </div>
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] lg:items-start">
+        {/* Identity card */}
+        <section className="card overflow-hidden lg:sticky lg:top-8">
+          <div className="relative h-24 bg-gradient-to-r from-teal-400 via-emerald-400 to-sky-400">
+            <div className="absolute inset-0 opacity-20 [background-image:radial-gradient(white_1px,transparent_1px)] [background-size:18px_18px]" />
+          </div>
+          <div className="flex flex-col items-center px-6 pb-6 text-center">
+            <img
+              src={user.avatarUrl}
+              alt="Profile"
+              className="relative z-10 -mt-12 h-24 w-24 rounded-full border-4 border-white bg-white object-cover shadow-lift dark:border-gray-900"
+            />
+            <h2 className="mt-3 font-display text-2xl font-bold text-gray-900 dark:text-white">{user.name}</h2>
+            <p className="text-sm font-medium text-teal-600 dark:text-teal-400">@{user.username}</p>
+            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              Building a better mind{joined ? ` · since ${joined}` : ''}
+            </p>
+            <button onClick={() => navigate('/edit-profile')} className="btn-secondary mt-5 w-full py-3">
+              <Pencil size={16} /> Edit profile
+            </button>
+            <div className="mt-3 grid w-full grid-cols-2 gap-3">
+              <button onClick={() => navigate('/streaks')} className="btn-ghost justify-center rounded-2xl bg-slate-50 py-3 text-sm dark:bg-white/[0.03]">
+                <Flame size={16} className="text-orange-500" /> Streaks
+              </button>
+              <button onClick={() => navigate('/focus')} className="btn-ghost justify-center rounded-2xl bg-slate-50 py-3 text-sm dark:bg-white/[0.03]">
+                <Timer size={16} className="text-amber-500" /> Focus
+              </button>
+            </div>
+          </div>
+        </section>
 
-      <div className="px-6 space-y-6">
-        <div>
-           <h3 className="text-sm font-bold text-gray-900 dark:text-gray-200 mb-3">Account Settings</h3>
-           <div className="rounded-2xl border border-gray-100 dark:border-gray-800 overflow-hidden shadow-sm">
-             <MenuItem icon={User} label="Edit Profile" onClick={() => navigate('/edit-profile')} />
-             <MenuItem icon={isDark ? Moon : Sun} label="Appearance (Dark Mode)" toggle onClick={toggleTheme} />
-           </div>
-        </div>
+        {/* Settings */}
+        <div className="space-y-6">
+          <section>
+            <h3 className="eyebrow mb-3 ml-1">Account</h3>
+            <div className="card divide-y divide-slate-100 overflow-hidden dark:divide-white/[0.06]">
+              <MenuItem icon={User} label="Edit profile" detail="Name and avatar" onClick={() => navigate('/edit-profile')} />
+              <MenuItem
+                icon={isDark ? Moon : Sun}
+                label="Dark mode"
+                detail={isDark ? 'On' : 'Off'}
+                tint="bg-indigo-500/10 text-indigo-600 dark:text-indigo-300"
+                onClick={toggleTheme}
+                right={
+                  <span className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${isDark ? 'bg-teal-500' : 'bg-slate-200'}`}>
+                    <span className={`absolute top-1 h-4 w-4 rounded-full bg-white shadow-sm transition-all ${isDark ? 'left-6' : 'left-1'}`} />
+                  </span>
+                }
+              />
+            </div>
+          </section>
 
-        <div>
-           <h3 className="text-sm font-bold text-gray-900 dark:text-gray-200 mb-3">Support</h3>
-           <div className="rounded-2xl border border-gray-100 dark:border-gray-800 overflow-hidden shadow-sm">
-             <MenuItem 
-                icon={Mail} 
-                label="Help Center" 
-                detail="kaushikmendhe360@gmail.com" 
-                onClick={() => window.open('mailto:kaushikmendhe360@gmail.com')} 
-             />
-             <MenuItem 
+          <section>
+            <h3 className="eyebrow mb-3 ml-1">Support</h3>
+            <div className="card divide-y divide-slate-100 overflow-hidden dark:divide-white/[0.06]">
+              <MenuItem
                 icon={LifeBuoy}
-                label="Crisis Helplines"
-                detail="Talk to someone now — free, 24/7"
+                label="Crisis helplines"
+                detail="Talk to someone now, free and 24/7"
+                tint="bg-rose-500/10 text-rose-500 dark:text-rose-300"
                 onClick={() => setShowHelp(true)}
-             />
-             <MenuItem icon={Info} label="About Counsy" onClick={() => navigate('/about')} />
-           </div>
-        </div>
+              />
+              <MenuItem
+                icon={Mail}
+                label="Help center"
+                detail="kaushikmendhe360@gmail.com"
+                tint="bg-sky-500/10 text-sky-600 dark:text-sky-300"
+                onClick={() => window.open('mailto:kaushikmendhe360@gmail.com')}
+              />
+              <MenuItem icon={Info} label="About Counsy" tint="bg-slate-500/10 text-slate-600 dark:text-slate-300" onClick={() => navigate('/about')} />
+            </div>
+          </section>
 
-        <div>
-           <h3 className="text-sm font-bold text-gray-900 dark:text-gray-200 mb-3">Data Management</h3>
-           <div className="rounded-2xl border border-gray-100 dark:border-gray-800 overflow-hidden shadow-sm">
-             <MenuItem 
-                icon={Shield} 
-                label="Clear Local Data" 
-                detail="Remove old localStorage data"
+          <section>
+            <h3 className="eyebrow mb-3 ml-1">Data</h3>
+            <div className="card overflow-hidden">
+              <MenuItem
+                icon={Shield}
+                label="Clear local data"
+                detail="Remove old data saved in this browser"
+                tint="bg-amber-500/10 text-amber-600 dark:text-amber-300"
                 onClick={() => {
-                  if (confirm('Clear all local data? This will remove old chat history, journals, etc.')) {
+                  if (confirm('Clear all local data? This will remove old chat history, journals, etc. saved in this browser.')) {
                     localStorage.clear();
                     alert('Local data cleared! Please refresh the page.');
                   }
                 }}
-             />
-           </div>
-        </div>
+              />
+            </div>
+          </section>
 
-        <button 
-          onClick={handleLogout}
-          className="w-full py-4 bg-teal-500 text-white font-bold rounded-2xl flex items-center justify-center gap-2 hover:bg-teal-600 transition-colors shadow-lg shadow-teal-500/20"
-        >
-          <LogOut size={20} />
-          Log Out
-        </button>
+          <button
+            onClick={handleLogout}
+            className="flex w-full items-center justify-center gap-2 rounded-2xl border border-red-100 bg-red-50 py-4 font-semibold text-red-600 transition-colors hover:bg-red-100 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300 dark:hover:bg-red-500/15"
+          >
+            <LogOut size={20} /> Log out
+          </button>
+        </div>
       </div>
-      
+
       <CrisisSheet open={showHelp} onClose={() => setShowHelp(false)} />
-      <BottomNav />
     </Layout>
   );
 };

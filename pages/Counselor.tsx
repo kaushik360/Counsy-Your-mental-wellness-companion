@@ -1,13 +1,30 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Layout from '../components/Layout';
-import { ArrowLeft, HeartHandshake, Mic, Send, MicOff, LifeBuoy } from 'lucide-react';
+import { ArrowLeft, Mic, Send, MicOff, LifeBuoy, Sparkles, ShieldCheck } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { ChatMessage, User } from '../types';
-import { getChatHistory, saveChatMessage, getUser, clearChatHistory } from '../services/storage'; // Fallback
-import { getChatHistory as getSupabaseChatHistory, saveChatMessage as saveSupabaseChatMessage, clearChatHistory as clearSupabaseChatHistory } from '../services/database';
+import { getChatHistory, saveChatMessage, getUser } from '../services/storage'; // Fallback
+import { getChatHistory as getSupabaseChatHistory, saveChatMessage as saveSupabaseChatMessage } from '../services/database';
 import { getCounselorResponse } from '../services/ai';
 import { useAuth } from '../context/AuthContext';
 import { CrisisAlert, CrisisSheet, looksLikeCrisis } from '../components/CrisisSupport';
+
+const STARTERS = [
+  "I'm stressed about my exams",
+  "I can't focus on studying",
+  'I feel lonely lately',
+  "I can't sleep well",
+];
+
+const Avatar: React.FC<{ small?: boolean }> = ({ small }) => (
+  <span
+    className={`flex shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-teal-400 to-emerald-500 text-white shadow-md shadow-teal-500/20 ${
+      small ? 'h-8 w-8' : 'h-10 w-10'
+    }`}
+  >
+    <Sparkles size={small ? 15 : 18} />
+  </span>
+);
 
 const Counselor: React.FC = () => {
   const navigate = useNavigate();
@@ -20,6 +37,7 @@ const Counselor: React.FC = () => {
   const [aiOffline, setAiOffline] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const recognitionRef = useRef<any>(null);
 
   useEffect(() => {
@@ -32,63 +50,48 @@ const Counselor: React.FC = () => {
 
   const loadChatHistory = async (currentUser: User) => {
     try {
-      let history: ChatMessage[] = [];
-      
-      if (supabaseUser) {
-        // Use Supabase
-        history = await getSupabaseChatHistory(currentUser.id);
-      } else {
-        // Fallback to localStorage
-        history = getChatHistory();
-      }
-      
+      const history: ChatMessage[] = supabaseUser ? await getSupabaseChatHistory(currentUser.id) : getChatHistory();
+
       if (history.length === 0) {
-        // Initial greeting
         const initialMsg: ChatMessage = {
           id: 'init',
           role: 'model',
           text: `Hello ${currentUser.name}! I'm Counsy AI, here to support you. How are you feeling today?`,
-          timestamp: new Date().toISOString()
+          timestamp: new Date().toISOString(),
         };
-        
-        // Save initial message
+
         if (supabaseUser) {
           await saveSupabaseChatMessage(currentUser.id, initialMsg);
         } else {
           saveChatMessage(initialMsg);
         }
-        
+
         setMessages([initialMsg]);
       } else {
         setMessages(history);
       }
     } catch (error) {
       console.error('Error loading chat history:', error);
-      // Fallback to localStorage
-      const history = getChatHistory();
-      setMessages(history);
+      setMessages(getChatHistory());
     }
   };
 
   useEffect(() => {
     if (scrollRef.current) {
-        scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [messages, isTyping]);
 
   const toggleListening = () => {
     if (isListening) {
-      if (recognitionRef.current) {
-        recognitionRef.current.stop();
-      }
+      recognitionRef.current?.stop();
       setIsListening(false);
       return;
     }
 
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    
     if (!SpeechRecognition) {
-      alert("Voice input is not supported in this browser.");
+      alert('Voice input is not supported in this browser.');
       return;
     }
 
@@ -117,7 +120,7 @@ const Counselor: React.FC = () => {
       id: Date.now().toString(),
       role: 'user',
       text,
-      timestamp: new Date().toISOString()
+      timestamp: new Date().toISOString(),
     };
 
     // The AI gets the recent conversation including this new message, so it can follow along
@@ -126,7 +129,6 @@ const Counselor: React.FC = () => {
     setInput('');
     setIsTyping(true);
 
-    // Save user message
     try {
       if (supabaseUser) {
         await saveSupabaseChatMessage(user.id, userMsg);
@@ -137,7 +139,6 @@ const Counselor: React.FC = () => {
       console.error('Error saving user message:', error);
     }
 
-    // Get AI response
     const reply = await getCounselorResponse(conversation, user.name);
     setAiOffline(reply.isFallback);
 
@@ -145,12 +146,11 @@ const Counselor: React.FC = () => {
       id: (Date.now() + 1).toString(),
       role: 'model',
       text: reply.text,
-      timestamp: new Date().toISOString()
+      timestamp: new Date().toISOString(),
     };
 
-    setMessages(prev => [...prev, modelMsg]);
-    
-    // Save AI message
+    setMessages((prev) => [...prev, modelMsg]);
+
     try {
       if (supabaseUser) {
         await saveSupabaseChatMessage(user.id, modelMsg);
@@ -160,133 +160,159 @@ const Counselor: React.FC = () => {
     } catch (error) {
       console.error('Error saving AI message:', error);
     }
-    
+
     setIsTyping(false);
   };
 
-  const formatTime = (isoString: string) => {
-    return new Date(isoString).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  };
+  const formatTime = (isoString: string) => new Date(isoString).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+  const showStarters = messages.length <= 1 && !isTyping;
 
   return (
-    <Layout className="bg-[#F8F9FB] dark:bg-gray-900 flex flex-col h-screen overflow-hidden">
-        {/* Header - Glassmorphism */}
-        <div className="absolute top-0 w-full z-20 bg-white/80 dark:bg-gray-900/80 backdrop-blur-md border-b border-gray-100 dark:border-gray-800">
-            <div className="px-6 pt-12 pb-4 flex justify-between items-center">
-                <button onClick={() => navigate('/home')} className="p-2 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-full transition-colors">
-                    <ArrowLeft size={20} className="text-gray-700 dark:text-gray-200" />
-                </button>
-                <div className="flex flex-col items-center">
-                    <span className="font-bold text-gray-900 dark:text-white">Counsy AI</span>
-                    <div className="flex items-center gap-1.5">
-                        <span className={`w-1.5 h-1.5 rounded-full ${aiOffline ? 'bg-yellow-500' : 'bg-teal-500 animate-pulse'}`}></span>
-                        <span className={`text-[10px] font-medium ${aiOffline ? 'text-yellow-600 dark:text-yellow-400' : 'text-teal-600 dark:text-teal-400'}`}>
-                            {aiOffline ? 'Reconnecting…' : 'Online'}
-                        </span>
-                    </div>
-                </div>
-                <button
-                    onClick={() => setShowHelp(true)}
-                    aria-label="Get urgent help"
-                    title="Need help now?"
-                    className="p-2 hover:bg-rose-50 dark:hover:bg-rose-900/20 rounded-full transition-colors"
-                >
-                    <LifeBuoy size={20} className="text-rose-500" />
-                </button>
+    <Layout withNav mobileNav={false} width="full">
+      <div className="flex h-[100dvh] flex-col">
+        {/* Header */}
+        <header className="glass sticky top-0 z-20 border-x-0 border-t-0 !border-b-slate-200/70 dark:!border-b-white/[0.06]">
+          <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3 sm:px-6 lg:py-4">
+            <button onClick={() => navigate('/home')} className="icon-btn lg:hidden" aria-label="Back to home">
+              <ArrowLeft size={20} />
+            </button>
+            <Avatar />
+            <div className="min-w-0 flex-1">
+              <h1 className="font-display font-bold text-gray-900 dark:text-white">Counsy AI</h1>
+              <p className="flex items-center gap-1.5 text-xs">
+                <span className={`h-1.5 w-1.5 rounded-full ${aiOffline ? 'bg-amber-500' : 'bg-emerald-500 animate-pulse'}`} />
+                <span className={aiOffline ? 'text-amber-600 dark:text-amber-400' : 'text-gray-500 dark:text-gray-400'}>
+                  {aiOffline ? 'Reconnecting…' : 'Online · here to listen'}
+                </span>
+              </p>
             </div>
-        </div>
+            <button
+              onClick={() => setShowHelp(true)}
+              aria-label="Get urgent help"
+              title="Need help now?"
+              className="inline-flex items-center gap-2 rounded-full bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-600 ring-1 ring-rose-100 transition hover:bg-rose-100 dark:bg-rose-500/10 dark:text-rose-300 dark:ring-rose-500/20"
+            >
+              <LifeBuoy size={16} />
+              <span className="hidden sm:inline">Urgent help</span>
+            </button>
+          </div>
+        </header>
 
         {/* Chat Area */}
-        <div className="flex-1 overflow-y-auto pt-28 pb-4 px-4 space-y-6" ref={scrollRef}>
-            <div className="text-center text-xs text-gray-400 my-4">Today</div>
-            
+        <div className="flex-1 overflow-y-auto" ref={scrollRef}>
+          <div className="mx-auto max-w-3xl space-y-5 px-4 py-6 sm:px-6">
+            <div className="mx-auto flex w-fit items-center gap-2 rounded-full bg-white/70 px-3 py-1.5 text-[11px] font-medium text-gray-400 ring-1 ring-slate-200/70 dark:bg-white/5 dark:ring-white/10">
+              <ShieldCheck size={12} /> Private conversation · not a substitute for professional care
+            </div>
+
             {messages.map((msg) => {
-                const isUser = msg.role === 'user';
-                return (
-                    <React.Fragment key={msg.id}>
-                    <div className={`flex w-full ${isUser ? 'justify-end' : 'justify-start'}`}>
-                        {!isUser && (
-                            <div className="w-8 h-8 rounded-full bg-teal-100 dark:bg-teal-900/50 flex items-center justify-center mr-2 self-end mb-1 border border-teal-200 dark:border-teal-700">
-                                <HeartHandshake size={16} className="text-teal-600 dark:text-teal-400" />
-                            </div>
-                        )}
-                        
-                        <div className={`flex flex-col max-w-[75%] ${isUser ? 'items-end' : 'items-start'}`}>
-                            <div 
-                                className={`px-4 py-3 text-sm leading-relaxed shadow-sm relative ${
-                                    isUser 
-                                    ? 'bg-gradient-to-br from-teal-500 to-teal-600 text-white rounded-2xl rounded-br-none' 
-                                    : 'bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 rounded-2xl rounded-bl-none border border-gray-100 dark:border-gray-700'
-                                }`}
-                            >
-                                {msg.text}
-                            </div>
-                            <span className="text-[10px] text-gray-400 mt-1 px-1">
-                                {formatTime(msg.timestamp)}
-                            </span>
-                        </div>
+              const isUser = msg.role === 'user';
+              return (
+                <React.Fragment key={msg.id}>
+                  <div className={`flex w-full gap-2.5 animate-fade-in ${isUser ? 'justify-end' : 'justify-start'}`}>
+                    {!isUser && (
+                      <div className="self-end">
+                        <Avatar small />
+                      </div>
+                    )}
+                    <div className={`flex max-w-[80%] flex-col sm:max-w-[70%] ${isUser ? 'items-end' : 'items-start'}`}>
+                      <div
+                        className={`whitespace-pre-wrap px-4 py-3 text-[15px] leading-relaxed ${
+                          isUser
+                            ? 'rounded-3xl rounded-br-md bg-gradient-to-br from-teal-500 to-emerald-500 text-white shadow-md shadow-teal-500/20'
+                            : 'rounded-3xl rounded-bl-md border border-slate-200/70 bg-white text-gray-700 shadow-sm dark:border-white/[0.06] dark:bg-gray-800/80 dark:text-gray-100'
+                        }`}
+                      >
+                        {msg.text}
+                      </div>
+                      <span className="mt-1 px-2 text-[10px] text-gray-400">{formatTime(msg.timestamp)}</span>
                     </div>
-                    {/* Show helplines straight away if a message suggests the person may be at risk */}
-                    {isUser && looksLikeCrisis(msg.text) && <CrisisAlert />}
-                    </React.Fragment>
-                );
+                  </div>
+                  {/* Show helplines straight away if a message suggests the person may be at risk */}
+                  {isUser && looksLikeCrisis(msg.text) && <CrisisAlert />}
+                </React.Fragment>
+              );
             })}
-            
+
             {isTyping && (
-                 <div className="flex justify-start w-full animate-fade-in">
-                    <div className="w-8 h-8 rounded-full bg-teal-100 dark:bg-teal-900/50 flex items-center justify-center mr-2 self-end mb-1">
-                        <HeartHandshake size={16} className="text-teal-600 dark:text-teal-400" />
-                    </div>
-                    <div className="bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 px-4 py-3 rounded-2xl rounded-bl-none flex space-x-1 items-center shadow-sm">
-                        <div className="w-1.5 h-1.5 bg-gray-400 rounded-full animate-bounce"></div>
-                        <div className="w-1.5 h-1.5 bg-gray-400 rounded-full animate-bounce delay-100"></div>
-                        <div className="w-1.5 h-1.5 bg-gray-400 rounded-full animate-bounce delay-200"></div>
-                    </div>
-                 </div>
+              <div className="flex w-full justify-start gap-2.5 animate-fade-in">
+                <div className="self-end">
+                  <Avatar small />
+                </div>
+                <div className="flex items-center gap-1 rounded-3xl rounded-bl-md border border-slate-200/70 bg-white px-4 py-4 shadow-sm dark:border-white/[0.06] dark:bg-gray-800/80">
+                  <span className="h-2 w-2 animate-bounce rounded-full bg-teal-400" />
+                  <span className="h-2 w-2 animate-bounce rounded-full bg-teal-400 [animation-delay:150ms]" />
+                  <span className="h-2 w-2 animate-bounce rounded-full bg-teal-400 [animation-delay:300ms]" />
+                </div>
+              </div>
             )}
-             {/* Spacer for bottom input */}
-             <div className="h-20"></div> 
+
+            {showStarters && (
+              <div className="pt-4 animate-fade-in">
+                <p className="eyebrow mb-3 text-center">Not sure where to start?</p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {STARTERS.map((s) => (
+                    <button
+                      key={s}
+                      onClick={() => {
+                        setInput(s);
+                        inputRef.current?.focus();
+                      }}
+                      className="card card-hover rounded-2xl px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300"
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Input Area */}
-        <div className="absolute bottom-0 w-full bg-white/90 dark:bg-gray-900/90 backdrop-blur-lg p-4 pb-6 border-t border-gray-100 dark:border-gray-800 z-20">
-            <div className="flex items-center gap-2 bg-gray-100 dark:bg-gray-800 p-1.5 rounded-full border border-gray-200 dark:border-gray-700 focus-within:ring-2 focus-within:ring-teal-500/50 focus-within:border-teal-500 transition-all shadow-inner">
-                <button 
-                  onClick={toggleListening}
-                  className={`p-2.5 rounded-full transition-all duration-300 ${
-                    isListening 
-                      ? 'bg-red-500 text-white shadow-md animate-pulse' 
-                      : 'text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700'
-                  }`}
-                >
-                    {isListening ? <MicOff size={20} /> : <Mic size={20} />}
-                </button>
-                
-                <input 
-                    type="text" 
-                    value={input}
-                    onChange={(e) => setInput(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-                    placeholder={isListening ? "Listening..." : "Message..."}
-                    className="flex-1 bg-transparent border-none focus:ring-0 text-sm text-gray-900 dark:text-gray-100 placeholder-gray-400 appearance-none outline-none"
-                    style={{ backgroundColor: 'transparent' }}
-                    autoFocus
-                />
-                
-                <button 
-                    onClick={handleSend}
-                    disabled={!input.trim() || isTyping}
-                    className={`p-2.5 rounded-full transition-all ${
-                        input.trim() 
-                        ? 'bg-teal-500 text-white shadow-md shadow-teal-500/20 transform hover:scale-105 active:scale-95' 
-                        : 'bg-gray-200 dark:bg-gray-700 text-gray-400 cursor-not-allowed'
-                    }`}
-                >
-                    <Send size={18} fill={input.trim() ? "currentColor" : "none"} />
-                </button>
+        <div className="z-20 px-4 pb-4 pt-2 pb-safe sm:px-6 lg:pb-6">
+          <div className="mx-auto max-w-3xl">
+            <div className="glass flex items-center gap-2 rounded-full p-1.5 shadow-lift transition-all focus-within:ring-4 focus-within:ring-teal-500/10">
+              <button
+                onClick={toggleListening}
+                aria-label={isListening ? 'Stop voice input' : 'Start voice input'}
+                className={`rounded-full p-2.5 transition-all ${
+                  isListening ? 'animate-pulse bg-red-500 text-white shadow-md' : 'text-gray-500 hover:bg-slate-100 dark:text-gray-400 dark:hover:bg-white/5'
+                }`}
+              >
+                {isListening ? <MicOff size={20} /> : <Mic size={20} />}
+              </button>
+
+              <input
+                ref={inputRef}
+                type="text"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && handleSend()}
+                placeholder={isListening ? 'Listening…' : 'Share what’s on your mind…'}
+                aria-label="Message Counsy AI"
+                className="flex-1 appearance-none border-none bg-transparent text-[15px] text-gray-900 outline-none placeholder-gray-400 focus:ring-0 dark:text-gray-100"
+                autoFocus
+              />
+
+              <button
+                onClick={handleSend}
+                disabled={!input.trim() || isTyping}
+                aria-label="Send message"
+                className={`rounded-full p-3 transition-all ${
+                  input.trim() && !isTyping
+                    ? 'bg-gradient-to-br from-teal-500 to-emerald-500 text-white shadow-md shadow-teal-500/30 hover:scale-105 active:scale-95'
+                    : 'cursor-not-allowed bg-slate-100 text-gray-400 dark:bg-white/5'
+                }`}
+              >
+                <Send size={18} />
+              </button>
             </div>
+          </div>
         </div>
-        <CrisisSheet open={showHelp} onClose={() => setShowHelp(false)} />
+      </div>
+      <CrisisSheet open={showHelp} onClose={() => setShowHelp(false)} />
     </Layout>
   );
 };

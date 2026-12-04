@@ -58,7 +58,7 @@ export const Logo: React.FC<LogoProps> = ({ size = 40, className = "", showText 
         />
       </svg>
       {showText && (
-          <span className={`font-medium tracking-tight text-teal-900 dark:text-white ${size > 30 ? 'text-3xl' : 'text-xl'}`}>
+          <span className={`font-display font-bold tracking-tight text-teal-900 dark:text-white ${size > 40 ? 'text-3xl' : size > 30 ? 'text-2xl' : 'text-xl'}`}>
               Counsy
           </span>
       )}

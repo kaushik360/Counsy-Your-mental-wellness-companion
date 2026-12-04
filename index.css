@@ -4,20 +4,86 @@
 
 @layer base {
   html, body, #root {
-    height: 100%;
+    min-height: 100%;
     margin: 0;
     padding: 0;
   }
-  
+
   body {
-    @apply font-sans bg-gray-50 dark:bg-black antialiased text-gray-900;
+    @apply font-sans bg-slate-50 dark:bg-ink-950 antialiased text-gray-900 dark:text-gray-100;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1, h2, h3 {
+    @apply font-display tracking-tight;
+  }
+
+  :focus-visible {
+    @apply outline-none ring-2 ring-teal-500/60 ring-offset-2 ring-offset-white dark:ring-offset-ink-950;
   }
 }
 
-/* Fix for Chrome Autofill background color in dark mode */
+@layer components {
+  /* Soft, calming app background with gentle colour washes */
+  .app-bg {
+    @apply bg-slate-50 dark:bg-ink-950;
+    background-image:
+      radial-gradient(60rem 40rem at -10% -10%, rgba(45, 212, 191, 0.16), transparent 60%),
+      radial-gradient(50rem 36rem at 110% 0%, rgba(129, 140, 248, 0.12), transparent 60%),
+      radial-gradient(40rem 30rem at 50% 110%, rgba(251, 191, 36, 0.08), transparent 60%);
+    background-attachment: fixed;
+  }
+  .dark .app-bg {
+    background-image:
+      radial-gradient(60rem 40rem at -10% -10%, rgba(45, 212, 191, 0.10), transparent 60%),
+      radial-gradient(50rem 36rem at 110% 0%, rgba(129, 140, 248, 0.10), transparent 60%);
+  }
+
+  .card {
+    @apply bg-white/90 dark:bg-gray-900/70 backdrop-blur-sm rounded-3xl border border-slate-200/70 dark:border-white/[0.06] shadow-card;
+  }
+  .card-hover {
+    @apply transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lift hover:border-teal-200 dark:hover:border-teal-700/50;
+  }
+
+  .glass {
+    @apply bg-white/75 dark:bg-gray-900/70 backdrop-blur-xl border border-white/60 dark:border-white/[0.06];
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-teal-500 to-emerald-500 px-6 py-3.5 font-semibold text-white shadow-glow transition-all duration-200 hover:brightness-105 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] disabled:opacity-60 disabled:pointer-events-none;
+  }
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-2xl bg-white dark:bg-gray-800 px-6 py-3.5 font-semibold text-gray-700 dark:text-gray-200 border border-slate-200 dark:border-gray-700 transition-all duration-200 hover:border-teal-300 hover:text-teal-700 dark:hover:text-teal-300 active:scale-[0.98] disabled:opacity-60 disabled:pointer-events-none;
+  }
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-3 py-2 font-medium text-gray-500 dark:text-gray-400 transition-colors hover:bg-slate-100 dark:hover:bg-white/5 hover:text-gray-900 dark:hover:text-white;
+  }
+  .icon-btn {
+    @apply inline-flex h-10 w-10 items-center justify-center rounded-full text-gray-500 dark:text-gray-400 transition-colors hover:bg-slate-100 dark:hover:bg-white/5 hover:text-gray-900 dark:hover:text-white;
+  }
+
+  .input {
+    @apply w-full rounded-2xl border border-slate-200 dark:border-gray-700 bg-white dark:bg-gray-800/80 px-4 py-3.5 text-gray-900 dark:text-white placeholder-gray-400 outline-none transition-all focus:border-teal-400 focus:ring-4 focus:ring-teal-500/10;
+  }
+
+  .eyebrow {
+    @apply text-xs font-semibold uppercase tracking-[0.14em] text-gray-400 dark:text-gray-500;
+  }
+
+  .page-title {
+    @apply font-display text-2xl lg:text-3xl font-bold text-gray-900 dark:text-white;
+  }
+
+  .text-gradient {
+    @apply bg-gradient-to-r from-teal-600 via-emerald-500 to-sky-500 bg-clip-text text-transparent dark:from-teal-300 dark:via-emerald-300 dark:to-sky-300;
+  }
+}
+
+/* Fix for Chrome Autofill background color */
 input:-webkit-autofill,
-input:-webkit-autofill:hover, 
-input:-webkit-autofill:focus, 
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
 input:-webkit-autofill:active {
     -webkit-box-shadow: 0 0 0 30px white inset !important;
     -webkit-text-fill-color: #111827 !important;
@@ -25,8 +91,8 @@ input:-webkit-autofill:active {
 }
 
 .dark input:-webkit-autofill,
-.dark input:-webkit-autofill:hover, 
-.dark input:-webkit-autofill:focus, 
+.dark input:-webkit-autofill:hover,
+.dark input:-webkit-autofill:focus,
 .dark input:-webkit-autofill:active {
     -webkit-box-shadow: 0 0 0 30px #1f2937 inset !important; /* gray-800 */
     -webkit-text-fill-color: white !important;
@@ -34,13 +100,14 @@ input:-webkit-autofill:active {
 
 /* Custom Scrollbar for clean look */
 ::-webkit-scrollbar {
-  width: 6px;
+  width: 8px;
+  height: 8px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  @apply bg-gray-300 rounded-full;
+  @apply bg-slate-300/80 rounded-full;
 }
 .dark ::-webkit-scrollbar-thumb {
   @apply bg-gray-700;
@@ -51,4 +118,16 @@ input:-webkit-autofill:active {
 .hide-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

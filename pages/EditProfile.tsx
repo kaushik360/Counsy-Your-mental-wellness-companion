@@ -93,112 +93,102 @@ const EditProfile: React.FC = () => {
   // Show loading spinner instead of null
   if (!user) {
     return (
-      <Layout className="bg-white dark:bg-gray-900 flex items-center justify-center">
+      <Layout withNav className="items-center justify-center">
         <Loader2 className="w-8 h-8 text-teal-500 animate-spin" />
       </Layout>
     );
   }
 
   return (
-    <Layout className="bg-white dark:bg-gray-900 pb-24">
-      <div className="pt-8 px-6 pb-4 bg-white dark:bg-gray-900 sticky top-0 z-10">
-        <div className="flex items-center gap-4 mb-4">
-          <button onClick={() => navigate(-1)} className="p-2 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-full transition-colors">
-             <ArrowLeft size={20} className="text-gray-600 dark:text-gray-300" />
-          </button>
-          <h1 className="text-xl font-bold text-gray-900 dark:text-white">Edit Profile</h1>
-        </div>
-      </div>
-
-      <div className="px-6 flex flex-col items-center mt-4">
-        <div className="relative mb-8 group">
-            <div className="w-32 h-32 rounded-full p-1 bg-gradient-to-tr from-teal-400 to-teal-100 shadow-xl">
-                <img 
-                    src={previewUrl} 
-                    alt="Avatar" 
-                    className="w-full h-full rounded-full object-cover border-4 border-white dark:border-gray-800 bg-white" 
-                />
-            </div>
-            
-            {/* Action Buttons Row */}
-            <div className="absolute -bottom-4 left-1/2 -translate-x-1/2 flex gap-2">
-                <button 
-                    onClick={() => fileInputRef.current?.click()}
-                    className="p-2 bg-gray-800 text-white rounded-full shadow-lg hover:bg-gray-700 transition-colors"
-                    title="Upload Photo"
-                >
-                    <ImageIcon size={16} />
-                </button>
-                <button 
-                    onClick={regenerateAvatar}
-                    className="p-2 bg-teal-500 text-white rounded-full shadow-lg hover:bg-teal-600 transition-colors"
-                    title="Generate Cartoon"
-                >
-                    <RefreshCw size={16} />
-                </button>
-            </div>
-            
-            <input 
-                type="file" 
-                ref={fileInputRef} 
-                className="hidden" 
-                accept="image/*" 
-                onChange={handleFileUpload}
-            />
-        </div>
-
-        <div className="w-full space-y-6 mt-6">
-            <div>
-                <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Full Name</label>
-                <div className="relative">
-                    <User className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={20} />
-                    <input
-                        type="text"
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
-                        className="w-full pl-12 pr-4 py-3.5 border border-gray-200 dark:border-gray-700 rounded-2xl focus:ring-2 focus:ring-teal-500 focus:border-transparent outline-none transition-all bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
-                        placeholder="Your Name"
-                    />
-                </div>
-            </div>
-
-            <div>
-                 <label className="block text-sm font-semibold text-gray-400 dark:text-gray-500 mb-2">Username (Cannot be changed)</label>
-                 <div className="w-full px-4 py-3.5 border border-gray-100 dark:border-gray-800 rounded-2xl bg-gray-50 dark:bg-gray-900/50 text-gray-500 dark:text-gray-500 cursor-not-allowed">
-                    @{user.username}
-                 </div>
-            </div>
-
-             <div>
-                 <label className="block text-sm font-semibold text-gray-400 dark:text-gray-500 mb-2">Email Address (Cannot be changed)</label>
-                 <div className="w-full px-4 py-3.5 border border-gray-100 dark:border-gray-800 rounded-2xl bg-gray-50 dark:bg-gray-900/50 text-gray-500 dark:text-gray-500 cursor-not-allowed">
-                    {user.email}
-                 </div>
-            </div>
-        </div>
-
-        {saveError && (
-          <p className="text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 p-3 rounded-xl">{saveError}</p>
-        )}
-
-        <button
-            onClick={handleSave}
-            disabled={!name || isSaving}
-            className={`w-full mt-10 py-4 font-bold rounded-2xl shadow-lg flex items-center justify-center gap-2 transition-all ${
-                !name || isSaving
-                ? 'bg-gray-300 dark:bg-gray-700 text-gray-500 cursor-not-allowed'
-                : 'bg-teal-500 text-white hover:bg-teal-600 shadow-teal-500/20 active:scale-[0.98]'
-            }`}
-        >
-            {isSaving ? (
-                <>Saving...</>
-            ) : (
-                <>
-                    <Check size={20} />
-                    Save Changes
-                </>
-            )}
+    <Layout withNav width="narrow" className="px-5 pt-6 pb-10 sm:px-8 lg:pt-12">
+      <header className="mb-8 flex items-center gap-3">
+        <button onClick={() => navigate(-1)} className="icon-btn bg-white shadow-sm ring-1 ring-slate-200/70 dark:bg-gray-800 dark:ring-white/10" aria-label="Go back">
+          <ArrowLeft size={20} />
         </button>
+        <h1 className="page-title">Edit profile</h1>
+      </header>
+
+      <div className="card overflow-hidden">
+        <div className="relative h-28 bg-gradient-to-r from-teal-400 via-emerald-400 to-sky-400">
+          <div className="absolute inset-0 opacity-20 [background-image:radial-gradient(white_1px,transparent_1px)] [background-size:18px_18px]" />
+        </div>
+
+        <div className="px-6 pb-8 sm:px-8">
+          <div className="-mt-16 mb-6 flex flex-col items-center sm:flex-row sm:items-end sm:gap-5">
+            <div className="relative">
+              <img
+                src={previewUrl}
+                alt="Avatar"
+                className="h-32 w-32 rounded-full border-4 border-white bg-white object-cover shadow-lift dark:border-gray-900"
+              />
+              <div className="absolute -bottom-1 left-1/2 flex -translate-x-1/2 gap-2">
+                <button
+                  onClick={() => fileInputRef.current?.click()}
+                  className="rounded-full bg-gray-900 p-2 text-white shadow-lg transition-colors hover:bg-gray-700 dark:bg-gray-700"
+                  title="Upload photo"
+                  aria-label="Upload photo"
+                >
+                  <ImageIcon size={16} />
+                </button>
+                <button
+                  onClick={regenerateAvatar}
+                  className="rounded-full bg-gradient-to-br from-teal-500 to-emerald-500 p-2 text-white shadow-lg transition hover:brightness-110"
+                  title="Generate a new cartoon avatar"
+                  aria-label="Generate a new cartoon avatar"
+                >
+                  <RefreshCw size={16} />
+                </button>
+              </div>
+              <input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={handleFileUpload} />
+            </div>
+            <div className="mt-5 text-center sm:mt-0 sm:pb-2 sm:text-left">
+              <p className="font-display text-xl font-bold text-gray-900 dark:text-white">{name || user.name}</p>
+              <p className="text-sm text-gray-500 dark:text-gray-400">Upload a photo or shuffle a new avatar</p>
+            </div>
+          </div>
+
+          <div className="space-y-5">
+            <div>
+              <label className="mb-1.5 ml-1 block text-sm font-semibold text-gray-700 dark:text-gray-300">Full name</label>
+              <div className="group relative">
+                <User className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 transition-colors group-focus-within:text-teal-500" size={18} />
+                <input type="text" value={name} onChange={(e) => setName(e.target.value)} className="input pl-11" placeholder="Your name" />
+              </div>
+            </div>
+
+            <div className="grid gap-5 sm:grid-cols-2">
+              <div>
+                <label className="mb-1.5 ml-1 block text-sm font-semibold text-gray-400 dark:text-gray-500">Username</label>
+                <div className="cursor-not-allowed rounded-2xl border border-slate-100 bg-slate-50 px-4 py-3.5 text-gray-500 dark:border-white/5 dark:bg-white/[0.03]">
+                  @{user.username}
+                </div>
+              </div>
+              <div>
+                <label className="mb-1.5 ml-1 block text-sm font-semibold text-gray-400 dark:text-gray-500">Email address</label>
+                <div className="cursor-not-allowed truncate rounded-2xl border border-slate-100 bg-slate-50 px-4 py-3.5 text-gray-500 dark:border-white/5 dark:bg-white/[0.03]">
+                  {user.email}
+                </div>
+              </div>
+            </div>
+            <p className="ml-1 text-xs text-gray-400">Username and email can't be changed.</p>
+          </div>
+
+          {saveError && (
+            <p className="mt-5 rounded-xl bg-red-50 p-3 text-sm text-red-600 dark:bg-red-500/10 dark:text-red-300">{saveError}</p>
+          )}
+
+          <button onClick={handleSave} disabled={!name || isSaving} className="btn-primary mt-8 w-full py-4">
+            {isSaving ? (
+              <>
+                <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" /> Saving…
+              </>
+            ) : (
+              <>
+                <Check size={20} /> Save changes
+              </>
+            )}
+          </button>
+        </div>
       </div>
     </Layout>
   );

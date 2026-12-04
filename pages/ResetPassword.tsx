@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Lock, AlertCircle, CheckCircle, Loader2 } from 'lucide-react';
-import Layout from '../components/Layout';
+import AuthShell from '../components/AuthShell';
 import { Logo } from '../components/Logo';
 import { supabase } from '../services/supabase';
 import { updatePassword } from '../services/auth';
@@ -102,17 +102,13 @@ const ResetPassword: React.FC = () => {
     setTimeout(() => navigate('/home'), 1500);
   };
 
-  const inputClass =
-    'w-full pl-12 pr-4 py-4 border border-gray-200 dark:border-gray-700 rounded-2xl focus:ring-2 focus:ring-teal-500 focus:border-transparent outline-none transition-all bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-400';
+  const inputClass = 'input pl-11';
 
   return (
-    <Layout>
-      <div className="min-h-screen p-8 flex flex-col bg-white dark:bg-gray-900">
-        <div className="mt-16 w-full">
-          <div className="mb-4">
-            <Logo size={50} showText />
-          </div>
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-white mb-2">Set a new password</h1>
+    <AuthShell backTo="/auth">
+        <div className="w-full">
+          <Logo size={44} className="mb-6 lg:hidden" />
+          <h1 className="font-display text-3xl font-bold text-gray-900 dark:text-white sm:text-4xl mb-2">Set a new password</h1>
           <p className="text-gray-500 dark:text-gray-400 mb-8">Choose a password you haven't used here before.</p>
 
           {status === 'checking' && (
@@ -129,7 +125,7 @@ const ResetPassword: React.FC = () => {
               </div>
               <button
                 onClick={() => navigate('/auth')}
-                className="w-full py-4 font-bold rounded-2xl bg-gradient-to-r from-teal-500 to-teal-400 text-white shadow-lg shadow-teal-500/30"
+                className="btn-primary w-full py-4"
               >
                 Back to login
               </button>
@@ -154,7 +150,7 @@ const ResetPassword: React.FC = () => {
               <div>
                 <label htmlFor="new-password" className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2 ml-1">New password</label>
                 <div className="relative">
-                  <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={20} />
+                  <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
                   <input
                     id="new-password"
                     type="password"
@@ -170,7 +166,7 @@ const ResetPassword: React.FC = () => {
               <div>
                 <label htmlFor="confirm-password" className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2 ml-1">Confirm new password</label>
                 <div className="relative">
-                  <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={20} />
+                  <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
                   <input
                     id="confirm-password"
                     type="password"
@@ -186,15 +182,14 @@ const ResetPassword: React.FC = () => {
               <button
                 type="submit"
                 disabled={saving}
-                className="w-full py-4 font-bold rounded-2xl bg-gradient-to-r from-teal-500 to-teal-400 text-white shadow-lg shadow-teal-500/30 disabled:opacity-60"
+                className="btn-primary w-full py-4"
               >
                 {saving ? 'Saving…' : 'Update password'}
               </button>
             </form>
           )}
         </div>
-      </div>
-    </Layout>
+    </AuthShell>
   );
 };
 

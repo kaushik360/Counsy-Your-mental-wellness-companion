@@ -1,138 +1,162 @@
 import React, { useEffect, useState } from 'react';
 import Layout from '../components/Layout';
-import BottomNav from '../components/BottomNav';
-import { Flame, BookOpen, Smile, Zap, Trophy, Calendar } from 'lucide-react';
+import { Flame, BookOpen, Smile, Zap, Trophy, Calendar, Target } from 'lucide-react';
 import { getStreakData } from '../services/storage'; // Fallback
 import { getStreakData as getSupabaseStreakData } from '../services/database';
 import { getUser } from '../services/storage';
-import { StreakData, User } from '../types';
+import { AchievementType, StreakData, User } from '../types';
 import { useAuth } from '../context/AuthContext';
+
+const ACHIEVEMENTS = [
+  { type: AchievementType.CALM_STARTER, icon: Zap, hint: 'Complete your first activity' },
+  { type: AchievementType.MINDFUL_7_DAY, icon: Calendar, hint: 'Reach a 7-day streak' },
+  { type: AchievementType.FOCUS_MASTER, icon: Target, hint: '5-day focus streak' },
+  { type: AchievementType.CONSISTENCY_CHAMP, icon: Trophy, hint: 'Reach a 30-day streak' },
+];
 
 const Streaks: React.FC = () => {
   const { user: supabaseUser } = useAuth();
-  const [user, setUser] = useState<User | null>(null);
   const [data, setData] = useState<StreakData | null>(null);
 
   useEffect(() => {
     const currentUser = supabaseUser || getUser();
     if (currentUser) {
-      setUser(currentUser);
       loadStreakData(currentUser);
     }
   }, [supabaseUser]);
 
   const loadStreakData = async (currentUser: User) => {
     try {
-      let streakData: StreakData;
-      
-      if (supabaseUser) {
-        // Use Supabase
-        streakData = await getSupabaseStreakData(currentUser.id);
-      } else {
-        // Fallback to localStorage
-        streakData = getStreakData();
-      }
-      
-      setData(streakData);
+      setData(supabaseUser ? await getSupabaseStreakData(currentUser.id) : getStreakData());
     } catch (error) {
       console.error('Error loading streak data:', error);
-      // Fallback to localStorage
       setData(getStreakData());
     }
   };
 
-  if (!data) return null;
+  if (!data) {
+    return (
+      <Layout withNav>
+        <div className="flex h-screen items-center justify-center">
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-teal-500 border-t-transparent" />
+        </div>
+      </Layout>
+    );
+  }
+
+  const METRICS = [
+    { label: 'Journaling', value: data.journalStreak, icon: BookOpen, tint: 'from-sky-400 to-indigo-500' },
+    { label: 'Mood check-ins', value: data.moodStreak, icon: Smile, tint: 'from-teal-400 to-emerald-500' },
+    { label: 'Focus sessions', value: data.focusStreak, icon: Zap, tint: 'from-amber-400 to-orange-500' },
+  ];
+
+  // Progress ring toward the next milestone
+  const milestone = data.currentStreak < 7 ? 7 : data.currentStreak < 30 ? 30 : Math.ceil((data.currentStreak + 1) / 30) * 30;
+  const progress = Math.min(data.currentStreak / milestone, 1);
+  const R = 88;
+  const C = 2 * Math.PI * R;
+  const unlocked = ACHIEVEMENTS.filter((a) => data.achievements.includes(a.type)).length;
+  const daysToGo = milestone - data.currentStreak;
 
   return (
-    <Layout className="bg-white dark:bg-gray-900 pb-24">
-      <div className="pt-12 px-6">
-        <div className="flex items-center gap-2 mb-8">
-           <Flame className="text-teal-500" size={28} fill="currentColor" />
-           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Your Streaks</h1>
+    <Layout withNav width="default" className="px-5 pt-8 pb-10 sm:px-8 lg:px-10 lg:pt-12">
+      <header className="mb-8 flex items-center gap-4">
+        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-400 to-rose-500 text-white shadow-lg">
+          <Flame size={22} className="fill-current" />
+        </span>
+        <div>
+          <h1 className="page-title">Your streaks</h1>
+          <p className="text-sm text-gray-500 dark:text-gray-400">Small steps, every day.</p>
         </div>
+      </header>
 
-        {/* Main Streak Circle */}
-        <div className="flex flex-col items-center mb-10">
-          <div className="w-48 h-48 rounded-full border-8 border-teal-50 dark:border-gray-800 flex items-center justify-center relative shadow-soft">
-            <div className="w-40 h-40 rounded-full bg-teal-700 flex flex-col items-center justify-center text-white shadow-inner">
-               <span className="text-5xl font-bold">{data.currentStreak}</span>
-               <span className="text-sm font-medium opacity-90">Days</span>
+      <div className="grid gap-6 lg:grid-cols-5">
+        {/* Main streak ring */}
+        <section className="card relative flex flex-col items-center overflow-hidden p-8 lg:col-span-2">
+          <div className="pointer-events-none absolute -top-24 h-64 w-64 rounded-full bg-orange-200/40 blur-3xl dark:bg-orange-500/10" />
+          <div className="relative h-52 w-52">
+            <svg viewBox="0 0 200 200" className="h-full w-full -rotate-90">
+              <defs>
+                <linearGradient id="streakRing" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stopColor="#14b8a6" />
+                  <stop offset="100%" stopColor="#10b981" />
+                </linearGradient>
+              </defs>
+              <circle cx="100" cy="100" r={R} fill="none" strokeWidth="14" className="stroke-slate-100 dark:stroke-white/5" />
+              <circle
+                cx="100"
+                cy="100"
+                r={R}
+                fill="none"
+                stroke="url(#streakRing)"
+                strokeWidth="14"
+                strokeLinecap="round"
+                strokeDasharray={C}
+                strokeDashoffset={C * (1 - progress)}
+                className="transition-[stroke-dashoffset] duration-700"
+              />
+            </svg>
+            <div className="absolute inset-0 flex flex-col items-center justify-center">
+              <Flame size={26} className="mb-1 fill-orange-400 text-orange-400" />
+              <span className="font-display text-5xl font-extrabold text-gray-900 dark:text-white">{data.currentStreak}</span>
+              <span className="text-sm font-medium text-gray-500 dark:text-gray-400">{data.currentStreak === 1 ? 'day' : 'days'}</span>
             </div>
-             {/* Decorative particles */}
-            <div className="absolute -top-2 right-6 w-4 h-4 bg-yellow-400 rounded-full animate-bounce"></div>
           </div>
-          <p className="mt-4 text-gray-700 dark:text-gray-300 font-semibold text-lg">Current Streak</p>
-        </div>
+          <p className="relative mt-5 text-lg font-bold text-gray-900 dark:text-white">Current streak</p>
+          <p className="relative mt-1 text-sm text-gray-500 dark:text-gray-400">
+            {daysToGo} more {daysToGo === 1 ? 'day' : 'days'} to reach {milestone}
+          </p>
+        </section>
 
-        {/* Metric Streaks */}
-        <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-4">Metric Streaks</h2>
-        <div className="space-y-4 mb-10">
-           {/* Journal Streak */}
-           <div className="bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 p-4 rounded-2xl flex items-center justify-between shadow-sm">
-              <div className="flex items-center gap-4">
-                 <div className="bg-teal-50 dark:bg-gray-700 p-3 rounded-full text-teal-600 dark:text-teal-400">
-                    <BookOpen size={20} />
-                 </div>
-                 <span className="text-gray-700 dark:text-gray-300 font-medium">Journaling Streak</span>
+        {/* Metric streaks */}
+        <section className="flex flex-col gap-4 lg:col-span-3">
+          {METRICS.map(({ label, value, icon: Icon, tint }) => (
+            <div key={label} className="card flex flex-1 items-center gap-4 p-5">
+              <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br ${tint} text-white shadow-md`}>
+                <Icon size={22} />
+              </span>
+              <div className="flex-1">
+                <p className="font-semibold text-gray-900 dark:text-white">{label}</p>
+                <p className="text-sm text-gray-500 dark:text-gray-400">streak</p>
               </div>
-              <span className="text-xl font-bold text-teal-600 dark:text-teal-400">{data.journalStreak} Days</span>
-           </div>
-
-            {/* Mood Streak */}
-            <div className="bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 p-4 rounded-2xl flex items-center justify-between shadow-sm">
-              <div className="flex items-center gap-4">
-                 <div className="bg-teal-50 dark:bg-gray-700 p-3 rounded-full text-teal-600 dark:text-teal-400">
-                    <Smile size={20} />
-                 </div>
-                 <span className="text-gray-700 dark:text-gray-300 font-medium">Mood Check-in Streak</span>
-              </div>
-              <span className="text-xl font-bold text-teal-600 dark:text-teal-400">{data.moodStreak} Days</span>
-           </div>
-
-           {/* Focus Streak */}
-           <div className="bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 p-4 rounded-2xl flex items-center justify-between shadow-sm">
-              <div className="flex items-center gap-4">
-                 <div className="bg-teal-50 dark:bg-gray-700 p-3 rounded-full text-teal-600 dark:text-teal-400">
-                    <Zap size={20} />
-                 </div>
-                 <span className="text-gray-700 dark:text-gray-300 font-medium">Focus Mode Streak</span>
-              </div>
-              <span className="text-xl font-bold text-teal-600 dark:text-teal-400">{data.focusStreak} Days</span>
-           </div>
-        </div>
-
-        {/* Achievements */}
-        <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-4">Achievements</h2>
-        <div className="grid grid-cols-3 gap-4 text-center">
-            {/* Achieved Item */}
-            <div className="flex flex-col items-center">
-               <div className="w-16 h-16 rounded-full border-2 border-teal-500 flex items-center justify-center text-teal-600 dark:text-teal-400 mb-2">
-                 <Zap size={24} fill={data.achievements.includes("Calm Starter") ? "currentColor" : "none"} />
-               </div>
-               <span className="text-xs text-gray-600 dark:text-gray-400 font-medium">Calm Starter</span>
+              <p className="font-display text-3xl font-bold text-gray-900 dark:text-white">
+                {value}
+                <span className="ml-1 text-sm font-medium text-gray-400">{value === 1 ? 'day' : 'days'}</span>
+              </p>
             </div>
-
-             {/* Locked/Achieved Item */}
-             <div className="flex flex-col items-center">
-               <div className={`w-16 h-16 rounded-full border-2 ${data.achievements.includes("7-Day Mindful") ? 'border-teal-500 text-teal-600 dark:text-teal-400' : 'border-gray-200 dark:border-gray-700 text-gray-300 dark:text-gray-600'} flex items-center justify-center mb-2`}>
-                 <Calendar size={24} />
-               </div>
-               <span className="text-xs text-gray-600 dark:text-gray-400 font-medium">7-Day Mindful</span>
-            </div>
-
-            <div className="flex flex-col items-center">
-               <div className="w-16 h-16 rounded-full border-2 border-gray-200 dark:border-gray-700 text-gray-300 dark:text-gray-600 flex items-center justify-center mb-2">
-                 <Trophy size={24} />
-               </div>
-               <span className="text-xs text-gray-600 dark:text-gray-400 font-medium">Consistency Champ</span>
-            </div>
-        </div>
+          ))}
+        </section>
       </div>
-      
-       {/* Background Blob */}
-       <div className="fixed bottom-0 right-0 w-40 h-40 bg-teal-50 dark:bg-teal-900/20 rounded-tl-[100px] -z-10 pointer-events-none mb-16"></div>
-      
-      <BottomNav />
+
+      {/* Achievements */}
+      <section className="mt-10">
+        <div className="mb-4 flex items-baseline justify-between">
+          <h2 className="text-lg font-bold text-gray-900 dark:text-white">Achievements</h2>
+          <span className="text-sm text-gray-400">
+            {unlocked} of {ACHIEVEMENTS.length} unlocked
+          </span>
+        </div>
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          {ACHIEVEMENTS.map(({ type, icon: Icon, hint }) => {
+            const earned = data.achievements.includes(type);
+            return (
+              <div key={type} className={`card flex flex-col items-center p-5 text-center ${earned ? '' : 'opacity-75'}`}>
+                <span
+                  className={`mb-3 flex h-16 w-16 items-center justify-center rounded-full ${
+                    earned
+                      ? 'bg-gradient-to-br from-amber-300 to-orange-500 text-white shadow-lg shadow-orange-500/30'
+                      : 'border-2 border-dashed border-slate-200 text-gray-300 dark:border-white/10 dark:text-gray-600'
+                  }`}
+                >
+                  <Icon size={26} />
+                </span>
+                <p className="text-sm font-bold text-gray-900 dark:text-white">{type}</p>
+                <p className="mt-0.5 text-xs text-gray-400">{earned ? 'Unlocked' : hint}</p>
+              </div>
+            );
+          })}
+        </div>
+      </section>
     </Layout>
   );
 };
