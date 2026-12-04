@@ -15,7 +15,19 @@
  */
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
-const MODEL = 'llama-3.1-8b-instant';
+// Groq retires models from time to time (llama-3.1-8b-instant was removed), so we try
+// a list in order and move to the next one if Groq says a model doesn't exist.
+// Set GROQ_MODEL in the environment to put a different model first without a code change.
+const MODELS = [
+  process.env.GROQ_MODEL,
+  'openai/gpt-oss-20b',
+  'qwen/qwen3.8-27b',
+].filter((m, i, all): m is string => !!m && all.indexOf(m) === i);
+
+// gpt-oss models "think" before answering; keep that short so replies stay fast
+// and the thinking doesn't use up the reply length limit.
+const modelOptions = (model: string) =>
+  model.startsWith('openai/gpt-oss') ? { reasoning_effort: 'low' } : {};
 
 const MAX_TEXT = 2000; // characters per message
 const MAX_HISTORY = 12; // messages of chat history sent to the model
@@ -64,7 +76,7 @@ ${CRISIS_GUIDANCE}`;
         .filter((m) => m && (m.role === 'user' || m.role === 'model') && m.text)
         .map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: clip(m.text) }));
       if (!turns.length || turns[turns.length - 1].role !== 'user') return null;
-      return { messages: [{ role: 'system', content: system }, ...turns], maxTokens: 200 };
+      return { messages: [{ role: 'system', content: system }, ...turns], maxTokens: 400 };
     }
 
     case 'mood': {
@@ -75,7 +87,7 @@ ${CRISIS_GUIDANCE}`;
           { role: 'system', content: 'You are a supportive wellness counselor. Give brief, encouraging insights.' },
           { role: 'user', content: `The user is feeling "${mood}". Give a 1-sentence supportive insight or micro-tip for a student.` },
         ],
-        maxTokens: 60,
+        maxTokens: 150,
       };
     }
 
@@ -102,7 +114,7 @@ RECOMMENDATIONS: [2-3 supportive recommendations, each on a new line]
 Keep the tone encouraging and supportive. Focus on student wellness and mental health.`,
           },
         ],
-        maxTokens: 250,
+        maxTokens: 500,
       };
     }
 
@@ -137,26 +149,36 @@ export async function POST(request: Request): Promise<Response> {
   if (!built) return json({ error: 'Invalid request.' }, 400);
 
   try {
-    const groqRes = await fetch(GROQ_URL, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: MODEL,
-        messages: built.messages,
-        temperature: 0.7,
-        max_tokens: built.maxTokens,
-      }),
-    });
+    for (const model of MODELS) {
+      const groqRes = await fetch(GROQ_URL, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model,
+          messages: built.messages,
+          temperature: 0.7,
+          max_tokens: built.maxTokens,
+          ...modelOptions(model),
+        }),
+      });
 
-    if (!groqRes.ok) {
-      console.error('Groq error', groqRes.status, await groqRes.text());
-      return json({ error: 'The AI service is unavailable right now.' }, 502);
+      if (!groqRes.ok) {
+        const detail = await groqRes.text();
+        console.error('Groq error', model, groqRes.status, detail);
+        // Model retired or unavailable to this key: try the next one
+        if (groqRes.status === 404 || detail.includes('model_not_found') || detail.includes('model_decommissioned')) continue;
+        return json({ error: 'The AI service is unavailable right now.' }, 502);
+      }
+
+      const data: any = await groqRes.json();
+      const text: string | undefined = data?.choices?.[0]?.message?.content?.trim();
+      if (!text) {
+        console.error('Empty AI response', model, data?.choices?.[0]?.finish_reason);
+        continue;
+      }
+      return json({ text });
     }
-
-    const data: any = await groqRes.json();
-    const text: string | undefined = data?.choices?.[0]?.message?.content;
-    if (!text) return json({ error: 'Empty AI response.' }, 502);
-    return json({ text });
+    return json({ error: 'No AI model is available right now.' }, 502);
   } catch (error) {
     console.error('AI request failed', error);
     return json({ error: 'The AI service is unavailable right now.' }, 502);
