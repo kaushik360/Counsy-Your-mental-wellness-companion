@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import { MoodEntry, JournalEntry, StreakData, ChatMessage, AchievementType } from '../types';
+import { localDateKey, localDateKeyDaysAgo } from '../utils/date';
 
 // --- Moods ---
 export const getMoods = async (userId: string): Promise<MoodEntry[]> => {
@@ -179,9 +180,7 @@ const calculateNewStreak = (currentStreak: number, lastDateStr: string | null, t
   
   if (lastDateStr === todayStr) return currentStreak;
 
-  const yesterday = new Date();
-  yesterday.setDate(yesterday.getDate() - 1);
-  const yesterdayStr = yesterday.toISOString().split('T')[0];
+  const yesterdayStr = localDateKeyDaysAgo(1);
 
   if (lastDateStr === yesterdayStr) {
     return currentStreak + 1;
@@ -192,7 +191,7 @@ const calculateNewStreak = (currentStreak: number, lastDateStr: string | null, t
 
 const updateStreak = async (userId: string, type: 'journal' | 'mood' | 'focus'): Promise<void> => {
   const data = await getStreakData(userId);
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = localDateKey();
 
   // Update Global Streak
   data.currentStreak = calculateNewStreak(data.currentStreak, data.lastActivityDate, todayStr);

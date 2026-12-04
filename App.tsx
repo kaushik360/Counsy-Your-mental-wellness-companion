@@ -13,6 +13,7 @@ import EditProfile from './pages/EditProfile';
 import Insights from './pages/Insights';
 import Focus from './pages/Focus';
 import About from './pages/About';
+import ResetPassword from './pages/ResetPassword';
 
 const App: React.FC = () => {
   return (
@@ -31,6 +32,7 @@ const App: React.FC = () => {
             <Route path="/insights" element={<Insights />} />
             <Route path="/focus" element={<Focus />} />
             <Route path="/about" element={<About />} />
+            <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Router>

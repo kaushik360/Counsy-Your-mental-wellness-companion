@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import Layout from '../components/Layout';
 import { Logo } from '../components/Logo';
 import { Mail, Lock, ArrowLeft, User, Check, X, AlertCircle, CheckCircle } from 'lucide-react';
-import { signUp, signIn, checkUsernameAvailability, handleEmailVerification, resendVerification, testEmailDelivery } from '../services/auth';
+import { signUp, signIn, handleEmailVerification, resendVerification, sendPasswordReset } from '../services/auth';
 
 const Auth: React.FC = () => {
   const navigate = useNavigate();
@@ -46,6 +46,23 @@ const Auth: React.FC = () => {
       setError(result.message || 'Email verification failed');
     }
     setIsLoading(false);
+  };
+
+  const handleForgotPassword = async () => {
+    setError(null);
+    setSuccess(null);
+    if (!email.trim() || !email.includes('@')) {
+      setError('Enter your email address above, then tap "Forgot Password?" again.');
+      return;
+    }
+    setIsLoading(true);
+    const result = await sendPasswordReset(email.trim());
+    setIsLoading(false);
+    if (result.success) {
+      setSuccess(result.message!);
+    } else {
+      setError(result.message!);
+    }
   };
 
   // Clear states when switching modes
@@ -194,19 +211,6 @@ const Auth: React.FC = () => {
               <div className="text-xs text-blue-600 dark:text-blue-400 mb-4">
                 <p>• Check your spam folder if you don't see the email</p>
                 <p>• The link will expire in 24 hours</p>
-                <p>• If the link doesn't work, try the manual verification below</p>
-              </div>
-              
-              <div className="border-t border-blue-200 dark:border-blue-800 pt-4 mb-4">
-                <p className="text-xs text-blue-600 dark:text-blue-400 mb-2">
-                  <strong>Alternative:</strong> If the email link doesn't work, you can verify manually:
-                </p>
-                <ol className="text-xs text-blue-600 dark:text-blue-400 space-y-1 ml-4">
-                  <li>1. Click the verification link in your email</li>
-                  <li>2. If it shows an error, copy the URL from your browser</li>
-                  <li>3. Replace "localhost:3000" with "localhost:5173" in the URL</li>
-                  <li>4. Press Enter to navigate to the corrected URL</li>
-                </ol>
               </div>
               <button
                 onClick={async () => {
@@ -220,20 +224,6 @@ const Auth: React.FC = () => {
                 className="mt-4 mr-4 text-sm text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 font-medium underline"
               >
                 Resend verification email
-              </button>
-              
-              <button
-                onClick={async () => {
-                  const result = await testEmailDelivery(email);
-                  if (result.success) {
-                    setSuccess(result.message!);
-                  } else {
-                    setError(result.message!);
-                  }
-                }}
-                className="mt-4 text-sm text-green-600 dark:text-green-400 hover:text-green-700 dark:hover:text-green-300 font-medium underline"
-              >
-                Test email delivery
               </button>
             </div>
           )}
@@ -331,7 +321,12 @@ const Auth: React.FC = () => {
 
             {isLogin && (
               <div className="flex justify-end">
-                <button type="button" className="text-sm text-teal-600 dark:text-teal-400 font-bold hover:underline">
+                <button
+                  type="button"
+                  onClick={handleForgotPassword}
+                  disabled={isLoading}
+                  className="text-sm text-teal-600 dark:text-teal-400 font-bold hover:underline disabled:opacity-50"
+                >
                   Forgot Password?
                 </button>
               </div>

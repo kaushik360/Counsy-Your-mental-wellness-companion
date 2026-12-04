@@ -2,13 +2,16 @@ import React, { useState, useEffect, useRef } from 'react';
 import Layout from '../components/Layout';
 import { ArrowLeft, Play, Pause, RotateCcw, CheckCircle, Coffee, Brain } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { completeFocusSession } from '../services/storage';
+import { completeFocusSession as completeLocalFocusSession } from '../services/storage';
+import { completeFocusSession } from '../services/database';
+import { useAuth } from '../context/AuthContext';
 
 const FOCUS_TIME = 25 * 60; // 25 minutes
 const BREAK_TIME = 5 * 60; // 5 minutes
 
 const Focus: React.FC = () => {
   const navigate = useNavigate();
+  const { user: supabaseUser } = useAuth();
   const [timeLeft, setTimeLeft] = useState(FOCUS_TIME);
   const [isActive, setIsActive] = useState(false);
   const [mode, setMode] = useState<'focus' | 'break'>('focus');
@@ -53,7 +56,12 @@ const Focus: React.FC = () => {
     }
 
     if (mode === 'focus') {
-      completeFocusSession();
+      // Save to Supabase for signed-in users so the focus streak and achievements update
+      if (supabaseUser) {
+        completeFocusSession(supabaseUser.id).catch((e) => console.error('Error saving focus session:', e));
+      } else {
+        completeLocalFocusSession();
+      }
       setShowCompletion(true);
     } else {
         // Break over, reset to focus

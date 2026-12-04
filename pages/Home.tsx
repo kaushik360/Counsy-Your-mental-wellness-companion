@@ -6,8 +6,10 @@ import { getUser, saveMood, getMoods } from '../services/storage'; // Import old
 import { getMoods as getSupabaseMoods, saveMood as saveSupabaseMood } from '../services/database';
 import { getMoodInsight } from '../services/ai';
 import { User, MoodEntry } from '../types';
-import { PenTool, Brain, Zap, Target, Laugh, Smile, Meh, Frown, Moon, CheckCircle } from 'lucide-react';
+import { PenTool, Brain, Zap, Target, Laugh, Smile, Meh, Frown, Moon, CheckCircle, LifeBuoy, ChevronRight } from 'lucide-react';
+import { CrisisSheet } from '../components/CrisisSupport';
 import { useNavigate } from 'react-router-dom';
+import { localDateKey } from '../utils/date';
 
 const MOODS = [
   { label: 'Ecstatic', icon: Laugh, color: 'text-yellow-500' },
@@ -26,6 +28,7 @@ const Home: React.FC = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submittedInsight, setSubmittedInsight] = useState<string | null>(null);
   const [moods, setMoods] = useState<MoodEntry[]>([]);
+  const [showHelp, setShowHelp] = useState(false);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -67,8 +70,8 @@ const Home: React.FC = () => {
       // Check if already checked in today
       if (userMoods.length > 0) {
         const latest = userMoods[0];
-        const todayStr = new Date().toISOString().split('T')[0];
-        const latestStr = latest.timestamp.split('T')[0];
+        const todayStr = localDateKey();
+        const latestStr = localDateKey(latest.timestamp);
 
         if (todayStr === latestStr) {
           setSelectedMood(latest.mood);
@@ -225,6 +228,21 @@ const Home: React.FC = () => {
           )}
         </div>
 
+        {/* Urgent help */}
+        <button
+          onClick={() => setShowHelp(true)}
+          className="w-full flex items-center gap-4 p-4 rounded-2xl bg-rose-50 dark:bg-rose-900/20 border border-rose-100 dark:border-rose-800/40 text-left hover:border-rose-200 dark:hover:border-rose-700 transition-colors"
+        >
+          <div className="w-10 h-10 shrink-0 rounded-full bg-white dark:bg-rose-900/40 text-rose-500 flex items-center justify-center">
+            <LifeBuoy size={20} />
+          </div>
+          <div className="flex-1">
+            <p className="font-bold text-sm text-gray-900 dark:text-white">Need to talk to someone now?</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400">Free, confidential helplines — 24/7</p>
+          </div>
+          <ChevronRight size={18} className="text-rose-300" />
+        </button>
+
         {/* Quick Actions */}
         <div>
           <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-4">Quick Actions</h3>
@@ -276,6 +294,7 @@ const Home: React.FC = () => {
         </div>
 
       </div>
+      <CrisisSheet open={showHelp} onClose={() => setShowHelp(false)} />
       <BottomNav />
     </Layout>
   );

@@ -3,7 +3,11 @@ import Layout from '../components/Layout';
 import BottomNav from '../components/BottomNav';
 import { BarChart2 } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
-import { getMoods } from '../services/storage';
+import { getMoods as getLocalMoods } from '../services/storage';
+import { getMoods as getSupabaseMoods } from '../services/database';
+import { useAuth } from '../context/AuthContext';
+import { MoodEntry } from '../types';
+import { localDateKey } from '../utils/date';
 
 // Mood mapping to numeric values for graph
 const MOOD_SCORES: Record<string, number> = {
@@ -45,9 +49,20 @@ const Insights: React.FC = () => {
   const [chartData, setChartData] = useState<any[]>([]);
   const [topMood, setTopMood] = useState<string>('N/A');
   const [totalCheckins, setTotalCheckins] = useState<number>(0);
+  const { user: supabaseUser } = useAuth();
 
   useEffect(() => {
-    const moods = getMoods();
+    let cancelled = false;
+    // Supabase users' moods live in the database; localStorage is only the legacy offline mode.
+    const load = async () => {
+      const moods = supabaseUser ? await getSupabaseMoods(supabaseUser.id) : getLocalMoods();
+      if (!cancelled) buildStats(moods);
+    };
+    load();
+    return () => { cancelled = true; };
+  }, [supabaseUser]);
+
+  const buildStats = (moods: MoodEntry[]) => {
     setTotalCheckins(moods.length);
 
     // Calculate Top Mood
@@ -68,12 +83,11 @@ const Insights: React.FC = () => {
     for (let i = 6; i >= 0; i--) {
       const d = new Date(today);
       d.setDate(today.getDate() - i);
-      const dateString = d.toISOString().split('T')[0];
+      const dateString = localDateKey(d);
       const dayName = days[d.getDay()];
 
-      // Find average or latest mood for this day
-      // Simple approach: find the latest mood entry for this specific date
-      const entry = moods.find(m => m.timestamp.startsWith(dateString));
+      // Moods are sorted newest first, so this is the latest entry for that local day
+      const entry = moods.find(m => localDateKey(m.timestamp) === dateString);
       
       last7Days.push({
         name: dayName,
@@ -82,7 +96,7 @@ const Insights: React.FC = () => {
     }
 
     setChartData(last7Days);
-  }, []);
+  };
 
   return (
     <Layout className="bg-white dark:bg-gray-900 pb-24">

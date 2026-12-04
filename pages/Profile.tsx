@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import Layout from '../components/Layout';
 import BottomNav from '../components/BottomNav';
-import { ArrowLeft, User, Bell, Shield, Target, Link as LinkIcon, Sun, Moon, ChevronRight, HelpCircle, Phone, Info, LogOut, Mail } from 'lucide-react';
+import { CrisisSheet } from '../components/CrisisSupport';
+import { ArrowLeft, User, Shield, Sun, Moon, ChevronRight, LifeBuoy, Info, LogOut, Mail } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { getUser, logoutUser } from '../services/storage'; // Fallback
 import { signOut } from '../services/auth';
@@ -13,6 +14,7 @@ const Profile: React.FC = () => {
   const { user: supabaseUser } = useAuth();
   const user = supabaseUser || getUser(); // Use Supabase user or fallback to localStorage
   const { isDark, toggleTheme } = useTheme();
+  const [showHelp, setShowHelp] = useState(false);
 
   const handleLogout = async () => {
     try {
@@ -97,10 +99,10 @@ const Profile: React.FC = () => {
                 onClick={() => window.open('mailto:kaushikmendhe360@gmail.com')} 
              />
              <MenuItem 
-                icon={Phone} 
-                label="Contact Support" 
-                detail="+91 9579261713" 
-                onClick={() => window.open('tel:9579261713')} 
+                icon={LifeBuoy}
+                label="Crisis Helplines"
+                detail="Talk to someone now — free, 24/7"
+                onClick={() => setShowHelp(true)}
              />
              <MenuItem icon={Info} label="About Counsy" onClick={() => navigate('/about')} />
            </div>
@@ -132,6 +134,7 @@ const Profile: React.FC = () => {
         </button>
       </div>
       
+      <CrisisSheet open={showHelp} onClose={() => setShowHelp(false)} />
       <BottomNav />
     </Layout>
   );

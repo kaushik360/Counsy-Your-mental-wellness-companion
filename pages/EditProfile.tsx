@@ -3,11 +3,15 @@ import Layout from '../components/Layout';
 import { ArrowLeft, Check, RefreshCw, User, Camera, Image as ImageIcon, Loader2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { getUser, updateUserProfile } from '../services/storage';
+import { updateProfile } from '../services/auth';
+import { useAuth } from '../context/AuthContext';
 import { User as UserType } from '../types';
 
 const EditProfile: React.FC = () => {
   const navigate = useNavigate();
+  const { user: supabaseUser, loading, refreshUser } = useAuth();
   const [user, setUser] = useState<UserType | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [name, setName] = useState('');
   // We now track the full URL for preview, whether it's an upload or a generated avatar
   const [previewUrl, setPreviewUrl] = useState('');
@@ -17,7 +21,8 @@ const EditProfile: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    const u = getUser();
+    if (loading) return;
+    const u = supabaseUser || getUser();
     if (u) {
       setUser(u);
       setName(u.name);
@@ -38,24 +43,28 @@ const EditProfile: React.FC = () => {
     } else {
       navigate('/auth');
     }
-  }, [navigate]);
+  }, [navigate, supabaseUser, loading]);
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!user) return;
     setIsSaving(true);
-    
-    const updatedUser: UserType = {
-      ...user,
-      name,
-      avatarUrl: previewUrl
-    };
-    
-    updateUserProfile(updatedUser);
-    
-    setTimeout(() => {
+    setSaveError(null);
+
+    if (supabaseUser) {
+      // Save to the Supabase profile so the change survives refreshes and other devices
+      const result = await updateProfile(user.id, { name: name.trim() || user.name, avatar_url: previewUrl });
+      if (!result.success) {
+        setSaveError(result.message || 'Could not save your profile. Please try again.');
         setIsSaving(false);
-        navigate('/profile');
-    }, 500);
+        return;
+      }
+      await refreshUser();
+    } else {
+      updateUserProfile({ ...user, name, avatarUrl: previewUrl });
+    }
+
+    setIsSaving(false);
+    navigate('/profile');
   };
 
   const regenerateAvatar = () => {
@@ -167,6 +176,10 @@ const EditProfile: React.FC = () => {
                  </div>
             </div>
         </div>
+
+        {saveError && (
+          <p className="text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 p-3 rounded-xl">{saveError}</p>
+        )}
 
         <button
             onClick={handleSave}

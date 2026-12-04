@@ -8,6 +8,7 @@ import { getJournals, saveJournal } from '../services/storage'; // Fallback
 import { analyzeJournalEntry } from '../services/ai';
 import { JournalEntry, User } from '../types';
 import { useAuth } from '../context/AuthContext';
+import { supabase } from '../services/supabase';
 
 const TAGS = ['Stress', 'Study', 'Routine', 'Thoughts', 'Work', 'Family', 'Relationships', 'Gratitude'];
 
@@ -31,6 +32,36 @@ const Journal: React.FC = () => {
   const [isLocked, setIsLocked] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [pastEntries, setPastEntries] = useState<JournalEntry[]>([]);
+  // Locked entries stay hidden until the user re-enters their password (for this visit only)
+  const [lockedUnlocked, setLockedUnlocked] = useState(false);
+  const [showUnlock, setShowUnlock] = useState(false);
+  const [unlockPassword, setUnlockPassword] = useState('');
+  const [unlockError, setUnlockError] = useState<string | null>(null);
+  const [isUnlocking, setIsUnlocking] = useState(false);
+
+  const handleUnlock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !unlockPassword) return;
+    setIsUnlocking(true);
+    setUnlockError(null);
+
+    let ok = false;
+    if (supabaseUser) {
+      const { error } = await supabase.auth.signInWithPassword({ email: user.email, password: unlockPassword });
+      ok = !error;
+    } else {
+      ok = !!user.password && user.password === unlockPassword;
+    }
+
+    setIsUnlocking(false);
+    if (ok) {
+      setLockedUnlocked(true);
+      setShowUnlock(false);
+      setUnlockPassword('');
+    } else {
+      setUnlockError('That password is not correct.');
+    }
+  };
 
   useEffect(() => {
     // Get user from Supabase or localStorage
@@ -215,6 +246,20 @@ const Journal: React.FC = () => {
           </div>
         ) : (
           <div className="space-y-5 pb-8 animate-fade-in">
+             {pastEntries.some(e => e.isLocked) && (
+               <div className="flex justify-end">
+                 {lockedUnlocked ? (
+                   <button onClick={() => setLockedUnlocked(false)} className="flex items-center gap-1.5 text-xs font-bold text-teal-600 dark:text-teal-400 hover:underline">
+                     <Lock size={12} /> Hide locked entries
+                   </button>
+                 ) : (
+                   <button onClick={() => setShowUnlock(true)} className="flex items-center gap-1.5 text-xs font-bold text-teal-600 dark:text-teal-400 hover:underline">
+                     <Unlock size={12} /> Unlock private entries
+                   </button>
+                 )}
+               </div>
+             )}
+
              {/* List of past entries */}
              {pastEntries.length === 0 && (
                  <div className="flex flex-col items-center justify-center mt-12 text-gray-400">
@@ -229,7 +274,8 @@ const Journal: React.FC = () => {
                // Find icon for mood
                const MoodIconObj = MOOD_ICONS.find(m => m.label === entry.mood) || MOOD_ICONS[2];
                const MIcon = MoodIconObj.icon;
-               
+               const isHidden = entry.isLocked && !lockedUnlocked;
+
                return (
                <div key={entry.id} className="group bg-white dark:bg-gray-800 p-5 rounded-[24px] shadow-sm border border-gray-100 dark:border-gray-800 transition-all hover:shadow-md hover:border-teal-100 dark:hover:border-teal-900/30">
                   <div className="flex justify-between items-start mb-4">
@@ -248,12 +294,17 @@ const Journal: React.FC = () => {
                   </div>
                   
                   <div className="relative">
-                    <p className={`text-gray-700 dark:text-gray-300 text-sm leading-relaxed mb-4 ${entry.isLocked ? 'blur-sm select-none' : ''}`}>
-                        {entry.isLocked ? 'This entry is locked for privacy.' : entry.content}
+                    <p className={`text-gray-700 dark:text-gray-300 text-sm leading-relaxed mb-4 whitespace-pre-wrap ${isHidden ? 'blur-sm select-none' : ''}`}>
+                        {isHidden ? 'This entry is locked for privacy.' : entry.content}
                     </p>
-                    {entry.isLocked && (
+                    {isHidden && (
                         <div className="absolute inset-0 flex items-center justify-center">
-                            <span className="bg-white dark:bg-gray-900 px-3 py-1 rounded-full text-xs font-bold text-gray-500 border border-gray-200 dark:border-gray-700 shadow-sm">Locked</span>
+                            <button
+                              onClick={() => setShowUnlock(true)}
+                              className="flex items-center gap-1.5 bg-white dark:bg-gray-900 px-3 py-1 rounded-full text-xs font-bold text-gray-500 border border-gray-200 dark:border-gray-700 shadow-sm hover:text-teal-600"
+                            >
+                              <Lock size={12} /> Locked · tap to unlock
+                            </button>
                         </div>
                     )}
                   </div>
@@ -265,7 +316,7 @@ const Journal: React.FC = () => {
                       ))}
                   </div>
 
-                  {entry.aiAnalysis && !entry.isLocked && (
+                  {entry.aiAnalysis && !isHidden && (
                     <div className="bg-teal-50 dark:bg-teal-900/10 p-4 rounded-2xl border border-teal-100 dark:border-teal-800/30 relative overflow-hidden">
                       <div className="absolute top-0 left-0 w-1 h-full bg-teal-400"></div>
                       <div className="flex items-center gap-2 mb-3 text-teal-700 dark:text-teal-400">
@@ -293,6 +344,47 @@ const Journal: React.FC = () => {
           </div>
         )}
       </div>
+      {showUnlock && (
+        <div
+          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-sm"
+          onClick={() => { setShowUnlock(false); setUnlockError(null); }}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="unlock-title"
+        >
+          <form
+            onSubmit={handleUnlock}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white dark:bg-gray-900 rounded-t-3xl sm:rounded-3xl p-6 pb-8 shadow-2xl space-y-4 animate-fade-in"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-teal-50 dark:bg-teal-900/30 text-teal-600 dark:text-teal-400 flex items-center justify-center">
+                <Lock size={18} />
+              </div>
+              <h2 id="unlock-title" className="text-lg font-bold text-gray-900 dark:text-white">Unlock private entries</h2>
+            </div>
+            <p className="text-sm text-gray-500 dark:text-gray-400">Enter your account password to view your locked journal entries.</p>
+            <input
+              type="password"
+              autoComplete="current-password"
+              autoFocus
+              value={unlockPassword}
+              onChange={(e) => setUnlockPassword(e.target.value)}
+              placeholder="Password"
+              aria-label="Account password"
+              className="w-full px-4 py-3.5 border border-gray-200 dark:border-gray-700 rounded-2xl focus:ring-2 focus:ring-teal-500 outline-none bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
+            />
+            {unlockError && <p className="text-sm text-red-600 dark:text-red-400">{unlockError}</p>}
+            <button
+              type="submit"
+              disabled={isUnlocking || !unlockPassword}
+              className="w-full py-3.5 rounded-2xl font-bold text-white bg-gradient-to-r from-teal-500 to-teal-400 disabled:opacity-50"
+            >
+              {isUnlocking ? 'Checking…' : 'Unlock'}
+            </button>
+          </form>
+        </div>
+      )}
       <BottomNav />
     </Layout>
   );

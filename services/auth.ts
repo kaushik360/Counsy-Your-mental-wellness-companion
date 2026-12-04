@@ -278,25 +278,35 @@ export const checkUsernameAvailability = async (username: string): Promise<boole
   }
 };
 
-// Test email functionality
-export const testEmailDelivery = async (email: string): Promise<AuthResponse> => {
+// Send a password reset email.
+// The link returns to the site root; index.tsx spots the recovery tokens and
+// opens the Reset Password page (the app uses hash routing, so the tokens can't
+// be appended to a /#/route URL).
+export const sendPasswordReset = async (email: string): Promise<AuthResponse> => {
   try {
-    console.log('Testing email delivery for:', email);
-    
-    // Try to trigger a password reset email as a test
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/#/auth`
+      redirectTo: `${window.location.origin}/`,
     });
-
-    if (error) {
-      console.error('Email test error:', error);
-      return { success: false, message: `Email test failed: ${error.message}` };
-    }
-
-    return { success: true, message: 'Test email sent! Check your inbox to confirm email delivery is working.' };
+    if (error) throw error;
+    return {
+      success: true,
+      message: `If an account exists for ${email}, we've sent a password reset link. Check your inbox and spam folder.`,
+    };
   } catch (error: any) {
-    console.error('Email test error:', error);
-    return { success: false, message: error.message || 'Email test failed' };
+    console.error('Password reset error:', error);
+    return { success: false, message: error.message || 'Could not send the reset email. Please try again.' };
+  }
+};
+
+// Set a new password for the signed-in (or recovering) user.
+export const updatePassword = async (newPassword: string): Promise<AuthResponse> => {
+  try {
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) throw error;
+    return { success: true, message: 'Your password has been updated.' };
+  } catch (error: any) {
+    console.error('Update password error:', error);
+    return { success: false, message: error.message || 'Could not update your password.' };
   }
 };
 

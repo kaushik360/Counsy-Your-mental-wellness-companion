@@ -2,7 +2,12 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import { isSupabaseConfigured } from './services/supabase';
+import { captureRecoveryLink } from './pages/ResetPassword';
 import './index.css';
+
+// A password-reset email link opens the site with recovery tokens in the URL hash;
+// move them aside and open the Reset Password page before the router starts.
+captureRecoveryLink();
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {

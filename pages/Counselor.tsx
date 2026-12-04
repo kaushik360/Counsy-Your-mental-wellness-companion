@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Layout from '../components/Layout';
-import { ArrowLeft, HeartHandshake, Info, Mic, Send, MicOff, MoreVertical } from 'lucide-react';
+import { ArrowLeft, HeartHandshake, Mic, Send, MicOff, LifeBuoy } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { ChatMessage, User } from '../types';
 import { getChatHistory, saveChatMessage, getUser, clearChatHistory } from '../services/storage'; // Fallback
 import { getChatHistory as getSupabaseChatHistory, saveChatMessage as saveSupabaseChatMessage, clearChatHistory as clearSupabaseChatHistory } from '../services/database';
-import { getCounselorResponse, isDemoMode } from '../services/ai';
+import { getCounselorResponse } from '../services/ai';
 import { useAuth } from '../context/AuthContext';
+import { CrisisAlert, CrisisSheet, looksLikeCrisis } from '../components/CrisisSupport';
 
 const Counselor: React.FC = () => {
   const navigate = useNavigate();
@@ -16,6 +17,8 @@ const Counselor: React.FC = () => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isTyping, setIsTyping] = useState(false);
   const [isListening, setIsListening] = useState(false);
+  const [aiOffline, setAiOffline] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<any>(null);
 
@@ -107,17 +110,22 @@ const Counselor: React.FC = () => {
   };
 
   const handleSend = async () => {
-    if (!input.trim() || !user) return;
+    const text = input.trim();
+    if (!text || !user || isTyping) return;
 
     const userMsg: ChatMessage = {
       id: Date.now().toString(),
       role: 'user',
-      text: input,
+      text,
       timestamp: new Date().toISOString()
     };
 
-    setMessages(prev => [...prev, userMsg]);
-    
+    // The AI gets the recent conversation including this new message, so it can follow along
+    const conversation = [...messages, userMsg];
+    setMessages(conversation);
+    setInput('');
+    setIsTyping(true);
+
     // Save user message
     try {
       if (supabaseUser) {
@@ -128,17 +136,15 @@ const Counselor: React.FC = () => {
     } catch (error) {
       console.error('Error saving user message:', error);
     }
-    
-    setInput('');
-    setIsTyping(true);
 
     // Get AI response
-    const replyText = await getCounselorResponse(messages, input, user.name);
+    const reply = await getCounselorResponse(conversation, user.name);
+    setAiOffline(reply.isFallback);
 
     const modelMsg: ChatMessage = {
       id: (Date.now() + 1).toString(),
       role: 'model',
-      text: replyText,
+      text: reply.text,
       timestamp: new Date().toISOString()
     };
 
@@ -173,14 +179,19 @@ const Counselor: React.FC = () => {
                 <div className="flex flex-col items-center">
                     <span className="font-bold text-gray-900 dark:text-white">Counsy AI</span>
                     <div className="flex items-center gap-1.5">
-                        <span className={`w-1.5 h-1.5 rounded-full ${isDemoMode() ? 'bg-yellow-500' : 'bg-teal-500 animate-pulse'}`}></span>
-                        <span className="text-[10px] font-medium text-teal-600 dark:text-teal-400">
-                            {isDemoMode() ? 'Demo Mode' : 'Online'}
+                        <span className={`w-1.5 h-1.5 rounded-full ${aiOffline ? 'bg-yellow-500' : 'bg-teal-500 animate-pulse'}`}></span>
+                        <span className={`text-[10px] font-medium ${aiOffline ? 'text-yellow-600 dark:text-yellow-400' : 'text-teal-600 dark:text-teal-400'}`}>
+                            {aiOffline ? 'Reconnecting…' : 'Online'}
                         </span>
                     </div>
                 </div>
-                <button className="p-2 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-full transition-colors">
-                    <MoreVertical size={20} className="text-gray-700 dark:text-gray-200" />
+                <button
+                    onClick={() => setShowHelp(true)}
+                    aria-label="Get urgent help"
+                    title="Need help now?"
+                    className="p-2 hover:bg-rose-50 dark:hover:bg-rose-900/20 rounded-full transition-colors"
+                >
+                    <LifeBuoy size={20} className="text-rose-500" />
                 </button>
             </div>
         </div>
@@ -189,10 +200,11 @@ const Counselor: React.FC = () => {
         <div className="flex-1 overflow-y-auto pt-28 pb-4 px-4 space-y-6" ref={scrollRef}>
             <div className="text-center text-xs text-gray-400 my-4">Today</div>
             
-            {messages.map((msg, index) => {
+            {messages.map((msg) => {
                 const isUser = msg.role === 'user';
                 return (
-                    <div key={msg.id} className={`flex w-full ${isUser ? 'justify-end' : 'justify-start'}`}>
+                    <React.Fragment key={msg.id}>
+                    <div className={`flex w-full ${isUser ? 'justify-end' : 'justify-start'}`}>
                         {!isUser && (
                             <div className="w-8 h-8 rounded-full bg-teal-100 dark:bg-teal-900/50 flex items-center justify-center mr-2 self-end mb-1 border border-teal-200 dark:border-teal-700">
                                 <HeartHandshake size={16} className="text-teal-600 dark:text-teal-400" />
@@ -214,6 +226,9 @@ const Counselor: React.FC = () => {
                             </span>
                         </div>
                     </div>
+                    {/* Show helplines straight away if a message suggests the person may be at risk */}
+                    {isUser && looksLikeCrisis(msg.text) && <CrisisAlert />}
+                    </React.Fragment>
                 );
             })}
             
@@ -260,7 +275,7 @@ const Counselor: React.FC = () => {
                 
                 <button 
                     onClick={handleSend}
-                    disabled={!input.trim()}
+                    disabled={!input.trim() || isTyping}
                     className={`p-2.5 rounded-full transition-all ${
                         input.trim() 
                         ? 'bg-teal-500 text-white shadow-md shadow-teal-500/20 transform hover:scale-105 active:scale-95' 
@@ -271,6 +286,7 @@ const Counselor: React.FC = () => {
                 </button>
             </div>
         </div>
+        <CrisisSheet open={showHelp} onClose={() => setShowHelp(false)} />
     </Layout>
   );
 };
