@@ -1,6 +1,6 @@
 import React from 'react';
 import Layout from '../components/Layout';
-import { ArrowLeft, Heart, Leaf, Star } from 'lucide-react';
+import { ArrowLeft, Heart, Leaf, Star, ShieldCheck } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Logo } from '../components/Logo';
 
@@ -66,6 +66,22 @@ const About: React.FC = () => {
             </ul>
           </section>
         </div>
+
+        <section className="card p-6">
+          <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300">
+            <ShieldCheck size={20} />
+          </span>
+          <h3 className="mt-4 text-lg font-bold text-gray-900 dark:text-white">Your privacy</h3>
+          <ul className="mt-3 space-y-2 text-sm leading-6 text-gray-600 dark:text-gray-300">
+            <li className="flex gap-2"><span className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-sky-500" />Your journal, moods and chats are stored in a secure database, and only your account can read them.</li>
+            <li className="flex gap-2"><span className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-sky-500" />To write replies and reflections, the text of your chat messages and journal entries is sent to our AI provider, Groq. Avoid sharing details you'd want to keep fully offline, like your full name, phone number or address.</li>
+            <li className="flex gap-2"><span className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-sky-500" />We don't sell your data or show ads.</li>
+            <li className="flex gap-2"><span className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-sky-500" />You can delete your account and everything in it at any time from Profile → Delete my account.</li>
+          </ul>
+          <p className="mt-4 rounded-2xl bg-rose-50 p-4 text-sm leading-6 text-rose-800 dark:bg-rose-500/10 dark:text-rose-200">
+            Counsy is not a replacement for professional help or emergency services. If you are in crisis in India, call Tele-MANAS on <a className="font-semibold underline" href="tel:14416">14416</a> (free, 24/7) or <a className="font-semibold underline" href="tel:112">112</a>.
+          </p>
+        </section>
 
         <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-teal-500 via-teal-600 to-emerald-600 p-8 text-white shadow-glow">
           <div className="pointer-events-none absolute -bottom-20 -right-10 h-56 w-56 rounded-full bg-white/10 blur-2xl" />

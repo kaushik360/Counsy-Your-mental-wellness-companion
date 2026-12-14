@@ -1,13 +1,20 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import AuthShell from '../components/AuthShell';
 import { Logo } from '../components/Logo';
 import { Mail, Lock, User, Check, X, AlertCircle, CheckCircle, Eye, EyeOff, ArrowRight } from 'lucide-react';
-import { signUp, signIn, handleEmailVerification, resendVerification, sendPasswordReset } from '../services/auth';
+import { signUp, signIn, handleEmailVerification, resendVerification, sendPasswordReset, normalizeUsername } from '../services/auth';
+import { useAuth } from '../context/AuthContext';
 
 const Auth: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const { refreshUser } = useAuth();
+  // Load the signed-in user into the app before opening it, so the protected pages see them
+  const enterApp = async () => {
+    await refreshUser();
+    navigate('/home', { replace: true });
+  };
   const [isLogin, setIsLogin] = useState(true);
 
   // Form Fields
@@ -25,15 +32,13 @@ const Auth: React.FC = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [showVerificationMessage, setShowVerificationMessage] = useState(false);
 
-  // Check if user is coming back from email verification
+  // Check if user is coming back from an email link (verification or an expired link).
+  // The link's tokens can only be used once, so handle them once per visit.
+  const verificationHandled = useRef(false);
   useEffect(() => {
-    const verified = searchParams.get('verified');
-    const accessToken = searchParams.get('access_token');
-    const refreshToken = searchParams.get('refresh_token');
-
-    if (verified === 'true' || (accessToken && refreshToken)) {
-      handleVerification();
-    }
+    if (searchParams.get('verified') !== 'true' || verificationHandled.current) return;
+    verificationHandled.current = true;
+    handleVerification();
   }, [searchParams]);
 
   const handleVerification = async () => {
@@ -42,7 +47,7 @@ const Auth: React.FC = () => {
 
     if (result.success) {
       setSuccess('Email verified successfully! Welcome to Counsy!');
-      setTimeout(() => navigate('/home'), 2000);
+      setTimeout(enterApp, 800);
     } else {
       setError(result.message || 'Email verification failed');
     }
@@ -108,7 +113,7 @@ const Auth: React.FC = () => {
 
         if (result.success) {
           setSuccess('Login successful! Redirecting...');
-          setTimeout(() => navigate('/home'), 1000);
+          setTimeout(enterApp, 600);
         } else {
           setError(result.message || 'Login failed');
         }
@@ -129,7 +134,7 @@ const Auth: React.FC = () => {
             setSuccess(result.message || 'Please check your email for verification link.');
           } else {
             setSuccess('Account created successfully! Redirecting...');
-            setTimeout(() => navigate('/home'), 2000);
+            setTimeout(enterApp, 800);
           }
         } else {
           setError(result.message || 'Registration failed');
@@ -235,6 +240,7 @@ const Auth: React.FC = () => {
                   placeholder="Your name"
                   className="input pl-11"
                   autoComplete="name"
+                  maxLength={60}
                   required
                 />
               </div>
@@ -254,7 +260,9 @@ const Auth: React.FC = () => {
                 <input
                   type="text"
                   value={username}
-                  onChange={(e) => setUsername(e.target.value.replace(/\s+/g, ''))}
+                  onChange={(e) => setUsername(normalizeUsername(e.target.value))}
+                  maxLength={20}
+                  title="3 to 20 lowercase letters, numbers, dots or underscores"
                   placeholder="username"
                   className={`input pl-10 pr-10 ${username && usernameAvailable === false ? 'border-red-300 focus:border-red-400 focus:ring-red-500/10' : ''}`}
                   autoComplete="username"

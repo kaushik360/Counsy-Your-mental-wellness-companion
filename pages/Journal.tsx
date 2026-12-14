@@ -30,6 +30,7 @@ const Journal: React.FC = () => {
   const [entryMood, setEntryMood] = useState<string>('Neutral');
   const [isLocked, setIsLocked] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [pastEntries, setPastEntries] = useState<JournalEntry[]>([]);
   // Locked entries stay hidden until the user re-enters their password (for this visit only)
   const [lockedUnlocked, setLockedUnlocked] = useState(false);
@@ -92,6 +93,7 @@ const Journal: React.FC = () => {
   const handleSave = async () => {
     if (!content.trim() || !user) return;
     setIsSaving(true);
+    setSaveError(null);
 
     try {
       const analysis = await analyzeJournalEntry(content);
@@ -120,6 +122,7 @@ const Journal: React.FC = () => {
       setActiveTab('History');
     } catch (error) {
       console.error('Error saving journal:', error);
+      setSaveError("We couldn't save your entry. Check your connection and try again; your writing is still here.");
     } finally {
       setIsSaving(false);
     }
@@ -238,6 +241,10 @@ const Journal: React.FC = () => {
               })}
             </div>
           </div>
+
+          {saveError && (
+            <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-600 dark:bg-red-500/10 dark:text-red-300">{saveError}</p>
+          )}
 
           <button onClick={handleSave} disabled={isSaving || !content.trim()} className="btn-primary w-full py-4">
             {isSaving ? (

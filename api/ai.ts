@@ -42,15 +42,44 @@ const json = (body: unknown, status = 200) =>
 
 const clip = (value: unknown, max = MAX_TEXT): string => String(value ?? '').slice(0, max);
 
-async function isSignedIn(authHeader: string | null): Promise<boolean> {
+/** Returns the signed-in user's id, or null if the token is missing or invalid. */
+async function getSignedInUserId(authHeader: string | null): Promise<string | null> {
   const url = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
   const anonKey = process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY;
-  if (!authHeader?.startsWith('Bearer ') || !url || !anonKey) return false;
+  if (!authHeader?.startsWith('Bearer ') || !url || !anonKey) return null;
 
   const res = await fetch(`${url.replace(/\/$/, '')}/auth/v1/user`, {
     headers: { Authorization: authHeader, apikey: anonKey },
+    signal: AbortSignal.timeout(10_000),
   });
-  return res.ok;
+  if (!res.ok) return null;
+  const user: any = await res.json().catch(() => null);
+  return typeof user?.id === 'string' ? user.id : null;
+}
+
+// Per-user rate limit so one account can't burn through the shared Groq quota.
+// It lives in this function instance's memory: Vercel reuses warm instances, so this
+// catches bursts and scripted abuse, while Groq's own limits remain the hard ceiling.
+const LIMITS = [
+  { windowMs: 60_000, max: 15 }, // 15 requests a minute
+  { windowMs: 24 * 60 * 60_000, max: 300 }, // 300 requests a day
+];
+const MAX_WINDOW = Math.max(...LIMITS.map((l) => l.windowMs));
+const requestLog = new Map<string, number[]>();
+
+function isRateLimited(userId: string): boolean {
+  const now = Date.now();
+  const recent = (requestLog.get(userId) || []).filter((t) => now - t < MAX_WINDOW);
+  const limited = LIMITS.some(({ windowMs, max }) => recent.filter((t) => now - t < windowMs).length >= max);
+  if (!limited) recent.push(now);
+  requestLog.set(userId, recent);
+  // Keep memory bounded on long-lived instances
+  if (requestLog.size > 5000) {
+    for (const [id, times] of requestLog) {
+      if (!times.some((t) => now - t < MAX_WINDOW)) requestLog.delete(id);
+    }
+  }
+  return limited;
 }
 
 function buildMessages(body: any): { messages: GroqMessage[]; maxTokens: number } | null {
@@ -127,15 +156,18 @@ export async function POST(request: Request): Promise<Response> {
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) return json({ error: 'AI is not configured on the server.' }, 503);
 
-  let signedIn = false;
+  let userId: string | null = null;
   try {
-    signedIn = await isSignedIn(request.headers.get('authorization'));
+    userId = await getSignedInUserId(request.headers.get('authorization'));
   } catch (error) {
     console.error('Could not verify the user with Supabase', error);
     return json({ error: 'Could not verify your session right now. Please try again.' }, 503);
   }
-  if (!signedIn) {
+  if (!userId) {
     return json({ error: 'Please sign in to use Counsy AI.' }, 401);
+  }
+  if (isRateLimited(userId)) {
+    return json({ error: "You're sending messages very quickly. Take a breath and try again in a minute." }, 429);
   }
 
   let body: unknown;
@@ -160,6 +192,7 @@ export async function POST(request: Request): Promise<Response> {
           max_tokens: built.maxTokens,
           ...modelOptions(model),
         }),
+        signal: AbortSignal.timeout(25_000),
       });
 
       if (!groqRes.ok) {

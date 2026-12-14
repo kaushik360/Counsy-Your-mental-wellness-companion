@@ -1,3 +1,4 @@
+import type { User as SupabaseUser } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import { User } from '../types';
 
@@ -8,6 +9,90 @@ export interface AuthResponse {
   requiresVerification?: boolean;
 }
 
+/** sessionStorage key where index.tsx keeps the tokens from an email verification link. */
+export const EMAIL_LINK_STORAGE_KEY = 'counsy_email_link';
+
+// Email links (verification, password reset) return to the site root. index.tsx moves
+// the tokens out of the URL hash before the hash router starts.
+const siteRoot = () => `${window.location.origin}/`;
+
+export const avatarFor = (seed: string) =>
+  `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(seed)}`;
+
+/** Usernames: lowercase letters, numbers, dot and underscore, 3 to 20 characters. */
+export const normalizeUsername = (raw: string) =>
+  raw.toLowerCase().replace(/[^a-z0-9_.]/g, '').slice(0, 20);
+
+type ProfileRow = {
+  id: string;
+  username: string;
+  name: string;
+  avatar_url: string | null;
+  created_at: string;
+};
+
+const toUser = (authUser: SupabaseUser, profile: ProfileRow): User => ({
+  id: authUser.id,
+  email: authUser.email || '',
+  username: profile.username,
+  name: profile.name,
+  avatarUrl: profile.avatar_url || avatarFor(profile.username),
+  joinedDate: authUser.created_at,
+});
+
+/**
+ * Make sure a signed-in user has a profile row (and a streak row).
+ *
+ * The profile is created from the details given at sign-up the first time the user
+ * has a session (straight after sign-up, after the verification link, or at first
+ * login). Profiles are private under row-level security, so a username can't be
+ * checked in advance: if it was taken in the meantime, a few digits are added
+ * instead of failing the sign-up.
+ */
+const ensureProfile = async (authUser: SupabaseUser): Promise<ProfileRow | null> => {
+  const { data: existing, error: readError } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('id', authUser.id)
+    .maybeSingle();
+  if (existing) return existing as ProfileRow;
+  if (readError) {
+    console.error('Could not load profile:', readError.message);
+    return null;
+  }
+
+  const meta = authUser.user_metadata || {};
+  let base = normalizeUsername(String(meta.username || authUser.email?.split('@')[0] || ''));
+  if (base.length < 3) base = `${base}user`.slice(0, 20);
+  const name = String(meta.name || base).trim().slice(0, 60) || base;
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const username = attempt === 0 ? base : `${base.slice(0, 15)}${Math.floor(1000 + Math.random() * 9000)}`;
+    const { data, error } = await supabase
+      .from('profiles')
+      .insert({ id: authUser.id, username, name, avatar_url: meta.avatar_url || avatarFor(username) })
+      .select('*')
+      .single();
+
+    if (data && !error) {
+      const { error: streakError } = await supabase.from('streaks').insert({ user_id: authUser.id });
+      if (streakError && streakError.code !== '23505') console.error('Could not create streaks:', streakError.message);
+      return data as ProfileRow;
+    }
+
+    if (error?.code !== '23505') {
+      console.error('Could not create profile:', error?.message);
+      return null;
+    }
+
+    // Unique violation: either the username is taken, or the profile was just
+    // created by a parallel call. Check for the second case before retrying.
+    const { data: again } = await supabase.from('profiles').select('*').eq('id', authUser.id).maybeSingle();
+    if (again) return again as ProfileRow;
+  }
+  return null;
+};
+
 // Sign up with email and password
 export const signUp = async (
   email: string,
@@ -15,217 +100,87 @@ export const signUp = async (
   username: string,
   name: string
 ): Promise<AuthResponse> => {
-  console.log('Starting signup process...', { email, username, name });
-  
   try {
-    console.log('Creating auth user with email confirmation...');
-    console.log('Current origin:', window.location.origin);
-    
-    // Create auth user with email confirmation
-    const { data: authData, error: authError } = await supabase.auth.signUp({
-      email,
+    const cleanUsername = normalizeUsername(username);
+    if (cleanUsername.length < 3) {
+      return { success: false, message: 'Usernames need at least 3 letters or numbers.' };
+    }
+
+    const { data, error } = await supabase.auth.signUp({
+      email: email.trim(),
       password,
       options: {
-        emailRedirectTo: `${window.location.origin}/#/auth?verified=true`,
+        emailRedirectTo: siteRoot(),
         data: {
-          username,
-          name,
-          avatar_url: `https://api.dicebear.com/7.x/avataaars/svg?seed=${username}`,
-        }
-      }
+          username: cleanUsername,
+          name: name.trim().slice(0, 60) || cleanUsername,
+          avatar_url: avatarFor(cleanUsername),
+        },
+      },
     });
 
-    console.log('Auth signup result:', { 
-      user: authData.user?.id, 
-      session: !!authData.session,
-      error: authError?.message,
-      emailConfirmationSent: authData.user && !authData.session
-    });
-
-    if (authError) {
-      if (authError.message.includes('already registered')) {
-        return { success: false, message: 'Email is already registered. Try logging in instead.' };
+    if (error) {
+      if (/already registered/i.test(error.message)) {
+        return { success: false, message: 'This email is already registered. Try logging in instead.' };
       }
-      if (authError.message.includes('User already registered')) {
-        return { success: false, message: 'This email is already registered. Try logging in or use a different email.' };
-      }
-      throw authError;
+      return { success: false, message: error.message };
     }
-    
-    if (!authData.user) {
-      console.error('No user returned from signup');
-      throw new Error('No user returned from signup');
+    if (!data.user) return { success: false, message: 'Could not create your account. Please try again.' };
+
+    // With email confirmation on, Supabase hides whether an email is already registered:
+    // it returns a user with no identities and sends no email.
+    if (!data.session && data.user.identities && data.user.identities.length === 0) {
+      return { success: false, message: 'This email is already registered. Try logging in instead.' };
     }
 
-    // If user needs email confirmation (no session means email confirmation required)
-    if (!authData.session) {
-      console.log('Email confirmation required - email should be sent');
-      return { 
-        success: true, 
-        message: `Verification email sent to ${email}. Please check your inbox and spam folder.`,
-        requiresVerification: true 
+    // No session means the user must click the verification link first
+    if (!data.session) {
+      return {
+        success: true,
+        message: `Verification email sent to ${email.trim()}. Please check your inbox and spam folder.`,
+        requiresVerification: true,
       };
     }
 
-    console.log('User signed up and confirmed immediately, creating profile...');
-
-    // Create profile directly (user is confirmed)
-    const { error: profileError } = await supabase.from('profiles').insert({
-      id: authData.user.id,
-      username,
-      name,
-      avatar_url: `https://api.dicebear.com/7.x/avataaars/svg?seed=${username}`,
-    });
-
-    if (profileError) {
-      console.error('Profile creation error:', profileError);
-      
-      if (profileError.message.includes('duplicate') || profileError.message.includes('unique')) {
-        return { success: false, message: 'Username is already taken. Please choose a different username.' };
-      }
-      
-      throw profileError;
-    }
-
-    // Initialize streak data
-    const { error: streakError } = await supabase.from('streaks').insert({
-      user_id: authData.user.id,
-    });
-
-    if (streakError) {
-      console.error('Streak initialization error:', streakError);
-    }
-
-    console.log('Signup completed successfully');
-
-    const user: User = {
-      id: authData.user.id,
-      email: authData.user.email!,
-      username,
-      name,
-      avatarUrl: `https://api.dicebear.com/7.x/avataaars/svg?seed=${username}`,
-      joinedDate: authData.user.created_at,
-    };
-
-    return { success: true, user };
+    const profile = await ensureProfile(data.user);
+    if (!profile) return { success: false, message: 'Your account was created, but we could not set up your profile. Please log in.' };
+    return { success: true, user: toUser(data.user, profile) };
   } catch (error: any) {
-    console.error('Signup error:', error);
-    return { success: false, message: error.message || 'Failed to create account' };
+    console.error('Signup error:', error?.message);
+    return { success: false, message: error?.message || 'Failed to create account' };
   }
 };
 
 // Sign in with email and password
-export const signIn = async (emailOrUsername: string, password: string): Promise<AuthResponse> => {
-  console.log('Starting login process...', { email: emailOrUsername });
-  
+export const signIn = async (email: string, password: string): Promise<AuthResponse> => {
   try {
-    let email = emailOrUsername;
-    
-    if (!emailOrUsername.includes('@')) {
-      console.log('Username provided, requiring email');
-      return { success: false, message: 'Please use your email address to login' };
+    if (!email.includes('@')) {
+      return { success: false, message: 'Please use your email address to log in.' };
     }
 
-    console.log('Attempting Supabase login...');
+    const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
 
-    const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
-
-    console.log('Supabase auth result:', { success: !authError, error: authError?.message });
-
-    if (authError) {
-      console.error('Auth error:', authError);
-      
-      if (authError.message.includes('Email not confirmed')) {
-        return { 
-          success: false, 
+    if (error) {
+      if (/email not confirmed/i.test(error.message)) {
+        return {
+          success: false,
           message: 'Please verify your email address first. Check your inbox for the verification link.',
-          requiresVerification: true 
+          requiresVerification: true,
         };
       }
-      
-      if (authError.message.includes('Invalid login credentials')) {
-        return { success: false, message: 'Invalid email or password. Please check your credentials.' };
+      if (/invalid login credentials/i.test(error.message)) {
+        return { success: false, message: 'Invalid email or password. Please check your details.' };
       }
-      
-      return { success: false, message: authError.message };
+      return { success: false, message: error.message };
     }
-    
-    if (!authData.user) {
-      console.error('No user returned');
-      return { success: false, message: 'No user returned from login' };
-    }
+    if (!data.user) return { success: false, message: 'Login failed. Please try again.' };
 
-    console.log('Getting user profile...');
-
-    // Get profile from Supabase
-    const { data: profile, error: profileError } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', authData.user.id)
-      .single();
-
-    if (profileError) {
-      console.error('Profile fetch error:', profileError);
-      
-      // If profile doesn't exist, try to create it from metadata
-      if (profileError.code === 'PGRST116') {
-        console.log('Profile not found, attempting to create from metadata...');
-        const metadata = authData.user.user_metadata;
-        
-        if (metadata?.username && metadata?.name) {
-          const { error: createError } = await supabase.from('profiles').insert({
-            id: authData.user.id,
-            username: metadata.username,
-            name: metadata.name,
-            avatar_url: metadata.avatar_url,
-          });
-          
-          if (createError) {
-            console.error('Failed to create profile:', createError);
-            return { success: false, message: 'Could not load user profile' };
-          }
-          
-          // Initialize streak data
-          await supabase.from('streaks').insert({
-            user_id: authData.user.id,
-          });
-          
-          const user: User = {
-            id: authData.user.id,
-            email: authData.user.email!,
-            username: metadata.username,
-            name: metadata.name,
-            avatarUrl: metadata.avatar_url || `https://api.dicebear.com/7.x/avataaars/svg?seed=${metadata.username}`,
-            joinedDate: authData.user.created_at,
-          };
-          
-          console.log('Login successful with newly created profile');
-          return { success: true, user };
-        }
-      }
-      
-      return { success: false, message: 'Could not load user profile' };
-    }
-
-    console.log('Login successful');
-
-    const user: User = {
-      id: authData.user.id,
-      email: authData.user.email!,
-      username: profile.username,
-      name: profile.name,
-      avatarUrl: profile.avatar_url || `https://api.dicebear.com/7.x/avataaars/svg?seed=${profile.username}`,
-      joinedDate: authData.user.created_at,
-    };
-
-    return { success: true, user };
-
+    const profile = await ensureProfile(data.user);
+    if (!profile) return { success: false, message: 'Could not load your profile. Please try again.' };
+    return { success: true, user: toUser(data.user, profile) };
   } catch (error: any) {
-    console.error('Login catch error:', error);
-    return { success: false, message: error.message || 'Login failed' };
+    console.error('Login error:', error?.message);
+    return { success: false, message: error?.message || 'Login failed' };
   }
 };
 
@@ -234,47 +189,17 @@ export const signOut = async (): Promise<void> => {
   await supabase.auth.signOut();
 };
 
-// Get current session
+// Get the signed-in user (creating their profile on first use)
 export const getCurrentUser = async (): Promise<User | null> => {
   try {
     const { data: { session } } = await supabase.auth.getSession();
-    
     if (!session?.user) return null;
 
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', session.user.id)
-      .single();
-
-    if (!profile) return null;
-
-    return {
-      id: session.user.id,
-      email: session.user.email!,
-      username: profile.username,
-      name: profile.name,
-      avatarUrl: profile.avatar_url || `https://api.dicebear.com/7.x/avataaars/svg?seed=${profile.username}`,
-      joinedDate: session.user.created_at,
-    };
-  } catch (error) {
-    console.error('Get current user error:', error);
+    const profile = await ensureProfile(session.user);
+    return profile ? toUser(session.user, profile) : null;
+  } catch (error: any) {
+    console.error('Get current user error:', error?.message);
     return null;
-  }
-};
-
-// Check username availability
-export const checkUsernameAvailability = async (username: string): Promise<boolean> => {
-  try {
-    const { data } = await supabase
-      .from('profiles')
-      .select('username')
-      .eq('username', username)
-      .single();
-
-    return !data; // Available if no data found
-  } catch (error) {
-    return true; // Assume available on error
   }
 };
 
@@ -284,17 +209,15 @@ export const checkUsernameAvailability = async (username: string): Promise<boole
 // be appended to a /#/route URL).
 export const sendPasswordReset = async (email: string): Promise<AuthResponse> => {
   try {
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/`,
-    });
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: siteRoot() });
     if (error) throw error;
     return {
       success: true,
       message: `If an account exists for ${email}, we've sent a password reset link. Check your inbox and spam folder.`,
     };
   } catch (error: any) {
-    console.error('Password reset error:', error);
-    return { success: false, message: error.message || 'Could not send the reset email. Please try again.' };
+    console.error('Password reset error:', error?.message);
+    return { success: false, message: error?.message || 'Could not send the reset email. Please try again.' };
   }
 };
 
@@ -305,8 +228,8 @@ export const updatePassword = async (newPassword: string): Promise<AuthResponse>
     if (error) throw error;
     return { success: true, message: 'Your password has been updated.' };
   } catch (error: any) {
-    console.error('Update password error:', error);
-    return { success: false, message: error.message || 'Could not update your password.' };
+    console.error('Update password error:', error?.message);
+    return { success: false, message: error?.message || 'Could not update your password.' };
   }
 };
 
@@ -315,144 +238,112 @@ export const resendVerification = async (email: string): Promise<AuthResponse> =
   try {
     const { error } = await supabase.auth.resend({
       type: 'signup',
-      email,
-      options: {
-        emailRedirectTo: `${window.location.origin}/#/auth?verified=true`
-      }
+      email: email.trim(),
+      options: { emailRedirectTo: siteRoot() },
     });
-
     if (error) throw error;
-
     return { success: true, message: 'Verification email sent! Please check your inbox.' };
   } catch (error: any) {
-    console.error('Resend verification error:', error);
-    return { success: false, message: error.message || 'Failed to resend verification email' };
+    console.error('Resend verification error:', error?.message);
+    return { success: false, message: error?.message || 'Failed to resend verification email' };
   }
 };
 
-// Handle email verification after user clicks link
+// Finish signing in after the user clicks the verification link in their email.
 export const handleEmailVerification = async (): Promise<AuthResponse> => {
   try {
-    const { data: { session }, error } = await supabase.auth.getSession();
-    
-    if (error) throw error;
-    
+    let stored: { access_token?: string; refresh_token?: string; error?: string } | null = null;
+    try {
+      const raw = sessionStorage.getItem(EMAIL_LINK_STORAGE_KEY);
+      sessionStorage.removeItem(EMAIL_LINK_STORAGE_KEY);
+      stored = raw ? JSON.parse(raw) : null;
+    } catch {
+      stored = null;
+    }
+
+    if (stored?.error) {
+      return { success: false, message: 'This email link is invalid or has expired. Try logging in, or request a new link.' };
+    }
+    if (stored?.access_token && stored.refresh_token) {
+      const { error } = await supabase.auth.setSession({
+        access_token: stored.access_token,
+        refresh_token: stored.refresh_token,
+      });
+      if (error) throw error;
+    }
+
+    const { data: { session } } = await supabase.auth.getSession();
     if (!session?.user) {
-      return { success: false, message: 'No active session found' };
+      return { success: false, message: 'Your email may already be verified. Please log in.' };
     }
 
-    console.log('Email verification - User session:', { userId: session.user.id, metadata: session.user.user_metadata });
-
-    // Check if user already has a profile
-    const { data: existingProfile, error: profileCheckError } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', session.user.id)
-      .single();
-
-    if (existingProfile) {
-      // Profile already exists, user is verified
-      console.log('Profile already exists');
-      const user: User = {
-        id: session.user.id,
-        email: session.user.email!,
-        username: existingProfile.username,
-        name: existingProfile.name,
-        avatarUrl: existingProfile.avatar_url || `https://api.dicebear.com/7.x/avataaars/svg?seed=${existingProfile.username}`,
-        joinedDate: session.user.created_at,
-      };
-      return { success: true, user };
-    }
-
-    // Create profile from user metadata
-    const metadata = session.user.user_metadata;
-    
-    if (!metadata?.username || !metadata?.name) {
-      console.error('Missing metadata:', metadata);
-      return { success: false, message: 'User metadata is incomplete. Please sign up again.' };
-    }
-
-    console.log('Creating profile with metadata:', metadata);
-
-    const { error: profileError } = await supabase.from('profiles').insert({
-      id: session.user.id,
-      username: metadata.username,
-      name: metadata.name,
-      avatar_url: metadata.avatar_url,
-    });
-
-    if (profileError) {
-      console.error('Profile creation error after verification:', profileError);
-      
-      if (profileError.message.includes('duplicate') || profileError.message.includes('unique')) {
-        return { success: false, message: 'Username is already taken. Please contact support.' };
-      }
-      
-      throw profileError;
-    }
-
-    console.log('Profile created successfully');
-
-    // Initialize streak data
-    const { error: streakError } = await supabase.from('streaks').insert({
-      user_id: session.user.id,
-    });
-
-    if (streakError) {
-      console.error('Streak initialization error:', streakError);
-    }
-
-    const user: User = {
-      id: session.user.id,
-      email: session.user.email!,
-      username: metadata.username,
-      name: metadata.name,
-      avatarUrl: metadata.avatar_url,
-      joinedDate: session.user.created_at,
-    };
-
-    return { success: true, user };
+    const profile = await ensureProfile(session.user);
+    if (!profile) return { success: false, message: 'Could not set up your profile. Please log in.' };
+    return { success: true, user: toUser(session.user, profile) };
   } catch (error: any) {
-    console.error('Email verification error:', error);
-    return { success: false, message: error.message || 'Email verification failed' };
+    console.error('Email verification error:', error?.message);
+    return { success: false, message: error?.message || 'Email verification failed' };
   }
 };
+
 export const updateProfile = async (userId: string, updates: {
   name?: string;
-  username?: string;
   avatar_url?: string;
 }): Promise<AuthResponse> => {
   try {
-    const { error } = await supabase
+    const { data: profile, error } = await supabase
       .from('profiles')
       .update({ ...updates, updated_at: new Date().toISOString() })
-      .eq('id', userId);
-
-    if (error) throw error;
-
-    // Get updated profile
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('*')
       .eq('id', userId)
+      .select('*')
       .single();
 
+    if (error) throw error;
     if (!profile) throw new Error('Profile not found');
 
     const { data: { user: authUser } } = await supabase.auth.getUser();
-    
-    const user: User = {
-      id: userId,
-      email: authUser?.email || '',
-      username: profile.username,
-      name: profile.name,
-      avatarUrl: profile.avatar_url || `https://api.dicebear.com/7.x/avataaars/svg?seed=${profile.username}`,
-      joinedDate: profile.created_at,
-    };
+    if (!authUser) throw new Error('You are signed out. Please log in again.');
 
-    return { success: true, user };
+    return { success: true, user: toUser(authUser, profile as ProfileRow) };
   } catch (error: any) {
-    console.error('Update profile error:', error);
-    return { success: false, message: error.message || 'Failed to update profile' };
+    console.error('Update profile error:', error?.message);
+    return { success: false, message: error?.message || 'Failed to update profile' };
+  }
+};
+
+/**
+ * Permanently delete the signed-in user's account and all their data.
+ * Uses the delete_my_account() database function from supabase-setup.sql.
+ * If that function hasn't been added yet, it deletes all of the user's data
+ * instead and says the login itself still exists.
+ */
+export const deleteAccount = async (): Promise<AuthResponse> => {
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.user) return { success: false, message: 'Please log in again first.' };
+
+    const { error } = await supabase.rpc('delete_my_account');
+    if (!error) {
+      await supabase.auth.signOut().catch(() => undefined);
+      return { success: true, message: 'Your account and all your data have been deleted.' };
+    }
+
+    console.error('delete_my_account failed, deleting data instead:', error.message);
+    const id = session.user.id;
+    const results = await Promise.all([
+      supabase.from('journal_entries').delete().eq('user_id', id),
+      supabase.from('mood_entries').delete().eq('user_id', id),
+      supabase.from('chat_messages').delete().eq('user_id', id),
+    ]);
+    const failed = results.find((r) => r.error);
+    if (failed?.error) throw failed.error;
+    await supabase.auth.signOut().catch(() => undefined);
+    return {
+      success: true,
+      message: 'Your journal, moods and chats have been deleted. To remove your login too, email kaushikmendhe360@gmail.com.',
+    };
+  } catch (error: any) {
+    console.error('Delete account error:', error?.message);
+    return { success: false, message: error?.message || 'Could not delete your account. Please try again.' };
   }
 };

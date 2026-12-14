@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import Layout from '../components/Layout';
 import { CrisisSheet } from '../components/CrisisSupport';
-import { User, Shield, Sun, Moon, ChevronRight, LifeBuoy, Info, LogOut, Mail, Flame, Timer, Pencil } from 'lucide-react';
+import { User, Shield, Sun, Moon, ChevronRight, LifeBuoy, Info, LogOut, Mail, Flame, Timer, Pencil, Trash2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { getUser, logoutUser } from '../services/storage'; // Fallback
-import { signOut } from '../services/auth';
+import { signOut, deleteAccount } from '../services/auth';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 
@@ -39,6 +39,24 @@ const Profile: React.FC = () => {
   const user = supabaseUser || getUser(); // Use Supabase user or fallback to localStorage
   const { isDark, toggleTheme } = useTheme();
   const [showHelp, setShowHelp] = useState(false);
+  const [showDelete, setShowDelete] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const handleDelete = async () => {
+    setDeleting(true);
+    setDeleteError(null);
+    const result = await deleteAccount();
+    setDeleting(false);
+    if (!result.success) {
+      setDeleteError(result.message || 'Could not delete your account.');
+      return;
+    }
+    logoutUser();
+    alert(result.message);
+    navigate('/', { replace: true });
+  };
 
   const handleLogout = async () => {
     try {
@@ -140,7 +158,7 @@ const Profile: React.FC = () => {
 
           <section>
             <h3 className="eyebrow mb-3 ml-1">Data</h3>
-            <div className="card overflow-hidden">
+            <div className="card divide-y divide-slate-100 overflow-hidden dark:divide-white/[0.06]">
               <MenuItem
                 icon={Shield}
                 label="Clear local data"
@@ -153,6 +171,15 @@ const Profile: React.FC = () => {
                   }
                 }}
               />
+              {supabaseUser && (
+                <MenuItem
+                  icon={Trash2}
+                  label="Delete my account"
+                  detail="Permanently erase your journal, moods, chats and login"
+                  tint="bg-red-500/10 text-red-600 dark:text-red-300"
+                  onClick={() => { setShowDelete(true); setDeleteConfirm(''); setDeleteError(null); }}
+                />
+              )}
             </div>
           </section>
 
@@ -166,6 +193,38 @@ const Profile: React.FC = () => {
       </div>
 
       <CrisisSheet open={showHelp} onClose={() => setShowHelp(false)} />
+
+      {showDelete && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 backdrop-blur-sm sm:items-center" role="dialog" aria-modal="true" aria-labelledby="delete-title">
+          <div className="card w-full max-w-md p-6 animate-scale-in">
+            <h2 id="delete-title" className="font-display text-xl font-bold text-gray-900 dark:text-white">Delete your account?</h2>
+            <p className="mt-2 text-sm leading-relaxed text-gray-600 dark:text-gray-300">
+              This permanently deletes your login, journal entries, mood check-ins, chats and streaks. It can't be undone.
+            </p>
+            <label className="mt-4 block text-sm font-semibold text-gray-700 dark:text-gray-300">
+              Type <span className="font-mono text-red-600 dark:text-red-300">DELETE</span> to confirm
+            </label>
+            <input
+              value={deleteConfirm}
+              onChange={(e) => setDeleteConfirm(e.target.value)}
+              className="input mt-1.5"
+              autoComplete="off"
+              autoFocus
+            />
+            {deleteError && <p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-600 dark:bg-red-500/10 dark:text-red-300">{deleteError}</p>}
+            <div className="mt-5 grid grid-cols-2 gap-3">
+              <button onClick={() => setShowDelete(false)} className="btn-secondary py-3" disabled={deleting}>Cancel</button>
+              <button
+                onClick={handleDelete}
+                disabled={deleteConfirm.trim() !== 'DELETE' || deleting}
+                className="flex items-center justify-center gap-2 rounded-2xl bg-red-600 py-3 font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {deleting ? 'Deleting…' : 'Delete forever'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </Layout>
   );
 };

@@ -4,7 +4,7 @@ import { Lock, AlertCircle, CheckCircle, Loader2 } from 'lucide-react';
 import AuthShell from '../components/AuthShell';
 import { Logo } from '../components/Logo';
 import { supabase } from '../services/supabase';
-import { updatePassword } from '../services/auth';
+import { updatePassword, EMAIL_LINK_STORAGE_KEY } from '../services/auth';
 import { useAuth } from '../context/AuthContext';
 
 /** sessionStorage key where index.tsx keeps the tokens from a password-reset link. */
@@ -18,14 +18,17 @@ export const RECOVERY_STORAGE_KEY = 'counsy_recovery';
  */
 export const captureRecoveryLink = () => {
   const hash = window.location.hash;
-  const isRecovery = hash.includes('type=recovery') && hash.includes('access_token=');
+  const hasTokens = hash.includes('access_token=');
   const isAuthError = hash.includes('error_description=');
-  if (!isRecovery && !isAuthError) return;
+  if (!hasTokens && !isAuthError) return;
 
   const params = new URLSearchParams(hash.slice(hash.lastIndexOf('#') + 1));
+  // Password reset links open the Reset Password page. Everything else (sign-up
+  // verification, email change, expired links) finishes on the login page.
+  const isRecovery = params.get('type') === 'recovery';
   try {
     sessionStorage.setItem(
-      RECOVERY_STORAGE_KEY,
+      isRecovery ? RECOVERY_STORAGE_KEY : EMAIL_LINK_STORAGE_KEY,
       JSON.stringify({
         access_token: params.get('access_token'),
         refresh_token: params.get('refresh_token'),
@@ -35,7 +38,11 @@ export const captureRecoveryLink = () => {
   } catch {
     // sessionStorage unavailable (private mode); Supabase may still pick up the session itself
   }
-  window.history.replaceState(null, '', `${window.location.pathname}#/reset-password`);
+  window.history.replaceState(
+    null,
+    '',
+    `${window.location.pathname}${isRecovery ? '#/reset-password' : '#/auth?verified=true'}`
+  );
 };
 
 type Status = 'checking' | 'ready' | 'invalid' | 'done';

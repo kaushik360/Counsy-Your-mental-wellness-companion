@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://counsy-your-mental-wellness-compani.vercel.app/sitemap.xml

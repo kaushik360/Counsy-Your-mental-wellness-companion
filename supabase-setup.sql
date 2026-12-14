@@ -169,3 +169,22 @@ CREATE TRIGGER update_streaks_updated_at
   BEFORE UPDATE ON streaks
   FOR EACH ROW
   EXECUTE FUNCTION update_updated_at_column();
+
+
+-- Lets a signed-in user permanently delete their own account and, through ON DELETE CASCADE, all their data.
+CREATE OR REPLACE FUNCTION public.delete_my_account()
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Not signed in';
+  END IF;
+  DELETE FROM auth.users WHERE id = auth.uid();
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.delete_my_account() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.delete_my_account() TO authenticated;

@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { User } from '../types';
 import { getCurrentUser, signOut as authSignOut } from '../services/auth';
 import { supabase } from '../services/supabase';
+import { logoutUser } from '../services/storage';
 
 interface AuthContextType {
   user: User | null;
@@ -30,11 +31,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // Check active session on mount
     refreshUser().finally(() => setLoading(false));
 
-    // Listen for auth changes
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
-      if (event === 'SIGNED_IN' && session) {
-        await refreshUser();
+    // Listen for auth changes. Supabase calls made directly inside this callback can
+    // deadlock the auth client, so the profile reload is deferred to the next tick.
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if ((event === 'SIGNED_IN' || event === 'USER_UPDATED') && session) {
+        setTimeout(() => { refreshUser(); }, 0);
       } else if (event === 'SIGNED_OUT') {
+        logoutUser(); // also clear any old local-only session
         setUser(null);
       }
     });
@@ -46,6 +49,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signOut = async () => {
     await authSignOut();
+    logoutUser();
     setUser(null);
   };
 

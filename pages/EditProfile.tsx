@@ -73,21 +73,54 @@ const EditProfile: React.FC = () => {
     setPreviewUrl(`https://api.dicebear.com/7.x/avataaars/svg?seed=${newSeed}`);
   };
 
+  // Photos are stored in the profile row, so shrink them to a small square JPEG first
+  // (a few tens of KB instead of megabytes loaded on every page).
   const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
-    if (file) {
-      if (file.size > 2 * 1024 * 1024) {
-        alert("File size should be less than 2MB");
-        return;
-      }
-
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const result = reader.result as string;
-        setPreviewUrl(result);
-      };
-      reader.readAsDataURL(file);
+    event.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setSaveError('Please choose an image file.');
+      return;
     }
+    if (file.size > 10 * 1024 * 1024) {
+      setSaveError('That photo is too large. Please choose one under 10 MB.');
+      return;
+    }
+
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const size = 256;
+      const side = Math.min(img.naturalWidth, img.naturalHeight);
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, size, size);
+        ctx.drawImage(
+          img,
+          (img.naturalWidth - side) / 2,
+          (img.naturalHeight - side) / 2,
+          side,
+          side,
+          0,
+          0,
+          size,
+          size
+        );
+        setPreviewUrl(canvas.toDataURL('image/jpeg', 0.85));
+        setSaveError(null);
+      }
+      URL.revokeObjectURL(url);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      setSaveError("We couldn't read that image. Try a JPG or PNG.");
+    };
+    img.src = url;
   };
 
   // Show loading spinner instead of null

@@ -40,6 +40,7 @@ const Home: React.FC = () => {
   const [user, setUser] = useState<User | null>(null);
   const [selectedMood, setSelectedMood] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [submittedInsight, setSubmittedInsight] = useState<string | null>(null);
   const [moods, setMoods] = useState<MoodEntry[]>([]);
   const [showHelp, setShowHelp] = useState(false);
@@ -89,6 +90,7 @@ const Home: React.FC = () => {
   const submitMood = async () => {
     if (!selectedMood || !user) return;
     setIsSubmitting(true);
+    setSaveError(null);
 
     try {
       const insight = await getMoodInsight(selectedMood);
@@ -109,6 +111,7 @@ const Home: React.FC = () => {
       await loadMoods(user);
     } catch (error) {
       console.error('Error saving mood:', error);
+      setSaveError("We couldn't save your check-in. Check your connection and try again.");
     } finally {
       setIsSubmitting(false);
     }
@@ -199,8 +202,8 @@ const Home: React.FC = () => {
                 })}
               </div>
               <div className="mt-6 flex flex-col gap-3 border-t border-slate-100 pt-6 dark:border-white/[0.06] sm:flex-row sm:items-center sm:justify-between">
-                <p className="text-sm text-gray-500 dark:text-gray-400">
-                  {selectedMood ? `Feeling ${selectedMood.toLowerCase()}. Ready when you are.` : 'Pick the one that fits best right now.'}
+                <p className={`text-sm ${saveError ? 'text-red-600 dark:text-red-300' : 'text-gray-500 dark:text-gray-400'}`} role={saveError ? 'alert' : undefined}>
+                  {saveError || (selectedMood ? `Feeling ${selectedMood.toLowerCase()}. Ready when you are.` : 'Pick the one that fits best right now.')}
                 </p>
                 <button disabled={!selectedMood || isSubmitting} onClick={submitMood} className="btn-primary sm:w-auto">
                   {isSubmitting ? (

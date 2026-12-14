@@ -37,7 +37,7 @@ export const saveMood = async (userId: string, mood: Omit<MoodEntry, 'id'>): Pro
     throw error;
   }
 
-  await updateStreak(userId, 'mood');
+  await updateStreakSafely(userId, 'mood');
 };
 
 // --- Journals ---
@@ -79,7 +79,7 @@ export const saveJournal = async (userId: string, entry: Omit<JournalEntry, 'id'
     throw error;
   }
 
-  await updateStreak(userId, 'journal');
+  await updateStreakSafely(userId, 'journal');
 };
 
 // --- Chat ---
@@ -88,14 +88,15 @@ export const getChatHistory = async (userId: string): Promise<ChatMessage[]> => 
     .from('chat_messages')
     .select('*')
     .eq('user_id', userId)
-    .order('created_at', { ascending: true });
+    .order('created_at', { ascending: false })
+    .limit(200); // latest 200 messages is plenty for the chat screen
 
   if (error) {
     console.error('Error fetching chat history:', error);
     return [];
   }
 
-  return data.map(msg => ({
+  return data.reverse().map(msg => ({
     id: msg.id,
     role: msg.role as 'user' | 'model',
     text: msg.text,
@@ -129,16 +130,31 @@ export const clearChatHistory = async (userId: string): Promise<void> => {
 };
 
 // --- Streaks & Achievements ---
+/** A streak only counts while its last day is today or yesterday; otherwise it has lapsed to 0. */
+const activeStreak = (count: number | null | undefined, lastDate: string | null): number => {
+  if (!lastDate || !count) return 0;
+  return lastDate === localDateKey() || lastDate === localDateKeyDaysAgo(1) ? count : 0;
+};
+
 export const getStreakData = async (userId: string): Promise<StreakData> => {
   const { data, error } = await supabase
     .from('streaks')
     .select('*')
     .eq('user_id', userId)
-    .single();
+    .maybeSingle();
 
-  if (error || !data) {
-    // Initialize if not exists
-    const newStreak: StreakData = {
+  if (error) {
+    console.error('Error fetching streaks:', error.message);
+    throw error;
+  }
+
+  if (!data) {
+    // No row yet: create one with the database defaults (all zero)
+    const { error: insertError } = await supabase.from('streaks').insert({ user_id: userId });
+    if (insertError && insertError.code !== '23505') {
+      console.error('Error creating streaks:', insertError.message);
+    }
+    return {
       currentStreak: 0,
       lastActivityDate: null,
       journalStreak: 0,
@@ -149,30 +165,36 @@ export const getStreakData = async (userId: string): Promise<StreakData> => {
       lastFocusDate: null,
       achievements: [],
     };
-    
-    await supabase.from('streaks').insert({
-      user_id: userId,
-      ...newStreak,
-    });
-    
-    return newStreak;
   }
 
   return {
-    currentStreak: data.current_streak,
+    currentStreak: activeStreak(data.current_streak, data.last_activity_date),
     lastActivityDate: data.last_activity_date,
-    journalStreak: data.journal_streak,
+    journalStreak: activeStreak(data.journal_streak, data.last_journal_date),
     lastJournalDate: data.last_journal_date,
-    moodStreak: data.mood_streak,
+    moodStreak: activeStreak(data.mood_streak, data.last_mood_date),
     lastMoodDate: data.last_mood_date,
-    focusStreak: data.focus_streak,
+    focusStreak: activeStreak(data.focus_streak, data.last_focus_date),
     lastFocusDate: data.last_focus_date,
     achievements: data.achievements || [],
   };
 };
 
+/**
+ * Streaks are a bonus: if updating them fails, the journal entry, mood or focus
+ * session itself is already saved, so don't report the whole action as failed
+ * (that would make people save the same entry twice).
+ */
+const updateStreakSafely = async (userId: string, type: 'journal' | 'mood' | 'focus') => {
+  try {
+    await updateStreak(userId, type);
+  } catch (error: any) {
+    console.error(`Could not update ${type} streak:`, error?.message);
+  }
+};
+
 export const completeFocusSession = async (userId: string): Promise<void> => {
-  await updateStreak(userId, 'focus');
+  await updateStreakSafely(userId, 'focus');
 };
 
 const calculateNewStreak = (currentStreak: number, lastDateStr: string | null, todayStr: string): number => {
